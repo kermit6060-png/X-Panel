@@ -330,7 +330,7 @@ func fetchLatestReleaseFallback(ctx context.Context, deps updateDeps, currentVer
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "AnGe-Panel/"+currentVer)
+	req.Header.Set("User-Agent", "X-Panel/"+currentVer)
 	resp, err := noRedirectClient.Do(req)
 	if err != nil {
 		return nil, err
@@ -355,7 +355,7 @@ func fetchLatestReleaseFallback(ctx context.Context, deps updateDeps, currentVer
 	if isAllowedUpdateURL(rawURL, "") {
 		client := deps.httpClient(10*time.Second, "")
 		if noteReq, rErr := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil); rErr == nil {
-			noteReq.Header.Set("User-Agent", "AnGe-Panel/"+currentVer)
+			noteReq.Header.Set("User-Agent", "X-Panel/"+currentVer)
 			if noteResp, dErr := client.Do(noteReq); dErr == nil {
 				defer noteResp.Body.Close()
 				if noteResp.StatusCode == http.StatusOK {
@@ -370,7 +370,7 @@ func fetchLatestReleaseFallback(ctx context.Context, deps updateDeps, currentVer
 	arch := releaseArchLabel(deps.goArch())
 	var assets []githubReleaseAsset
 	if arch != "" {
-		assetName := fmt.Sprintf("ange-panel_%s_linux_%s.tar.gz", norm, arch)
+		assetName := fmt.Sprintf("xqu-panel_%s_linux_%s.tar.gz", norm, arch)
 		assets = append(assets,
 			githubReleaseAsset{
 				Name:               assetName,
@@ -413,7 +413,7 @@ func resolveLatestRelease(ctx context.Context, deps updateDeps) (*resolvedReleas
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "AnGe-Panel/"+currentVer)
+	req.Header.Set("User-Agent", "X-Panel/"+currentVer)
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -477,7 +477,7 @@ func resolveLatestRelease(ctx context.Context, deps updateDeps) (*resolvedReleas
 	arch := releaseArchLabel(goarch)
 	wantAsset := ""
 	if arch != "" {
-		wantAsset = fmt.Sprintf("ange-panel_%s_linux_%s.tar.gz", latestVer, arch)
+		wantAsset = fmt.Sprintf("xqu-panel_%s_linux_%s.tar.gz", latestVer, arch)
 	}
 
 	var (
@@ -559,7 +559,7 @@ func downloadChecksums(ctx context.Context, client *http.Client, rawURL, extraHo
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", "AnGe-Panel/"+currentVer)
+	req.Header.Set("User-Agent", "X-Panel/"+currentVer)
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("download SHA256SUMS.txt failed: %w", err)
@@ -586,7 +586,7 @@ func downloadArchiveAndVerify(ctx context.Context, client *http.Client, rawURL, 
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", "AnGe-Panel/"+currentVer)
+	req.Header.Set("User-Agent", "X-Panel/"+currentVer)
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("download update package failed: %w", err)
@@ -596,7 +596,7 @@ func downloadArchiveAndVerify(ctx context.Context, client *http.Client, rawURL, 
 		return "", fmt.Errorf("download update package returned HTTP %d", resp.StatusCode)
 	}
 
-	tmpFile, err := os.CreateTemp("", "ange-panel-update-*.tar.gz")
+	tmpFile, err := os.CreateTemp("", "xqu-panel-update-*.tar.gz")
 	if err != nil {
 		return "", fmt.Errorf("create temp archive file failed: %w", err)
 	}
@@ -660,14 +660,14 @@ func extractBinaryFromTarGz(archivePath, targetDir string) (string, error) {
 		if strings.HasPrefix(cleanName, "/") || strings.HasPrefix(cleanName, "..") {
 			continue
 		}
-		if path.Base(cleanName) != "ange-panel" {
+		if path.Base(cleanName) != "xqu-panel" {
 			continue
 		}
 		if hdr.Size <= 0 || hdr.Size > maxUpdateBinaryBytes {
 			return "", fmt.Errorf("unexpected binary size in archive: %d", hdr.Size)
 		}
 
-		outFile, createErr := os.CreateTemp(targetDir, ".ange-panel.new-*")
+		outFile, createErr := os.CreateTemp(targetDir, ".xqu-panel.new-*")
 		if createErr != nil {
 			return "", fmt.Errorf("create staged binary in %s failed: %w", targetDir, createErr)
 		}
@@ -703,11 +703,11 @@ func extractBinaryFromTarGz(archivePath, targetDir string) (string, error) {
 		return outPath, nil
 	}
 
-	return "", errors.New("binary 'ange-panel' not found in release archive")
+	return "", errors.New("binary 'xqu-panel' not found in release archive")
 }
 
 func checkTargetDirWritable(dir string) error {
-	probe, err := os.CreateTemp(dir, ".ange-panel-write-check-*")
+	probe, err := os.CreateTemp(dir, ".xqu-panel-write-check-*")
 	if err != nil {
 		return err
 	}
@@ -727,7 +727,7 @@ func verifyExtractedBinary(ctx context.Context, binPath string) error {
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("new binary self-check failed: %w (%s)", err, strings.TrimSpace(out.String()))
 	}
-	if !strings.Contains(out.String(), "AnGe-Panel") {
+	if !strings.Contains(out.String(), "X-Panel") {
 		return fmt.Errorf("unexpected -version output: %q", strings.TrimSpace(out.String()))
 	}
 	return nil

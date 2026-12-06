@@ -4,7 +4,7 @@
   }
   window.__ANGE_PANEL_EXT_BRIDGE__ = true
 
-  var CHANNEL = 'ange-panel-extension-bridge'
+  var CHANNEL = 'x-panel-extension-bridge'
   var VERSION = 1
   var AUTH_KEY = 'AUTH_TOKEN'
   var APP_SETTING_KEY = 'appSetting'
@@ -363,7 +363,7 @@
     }
     if (msg.type === 'ANGE_EXT_DATA_UPDATED') {
       try {
-        window.dispatchEvent(new CustomEvent('ange-panel:extension-sync', { detail: msg }))
+        window.dispatchEvent(new CustomEvent('x-panel:extension-sync', { detail: msg }))
       }
       catch (_) {}
       var isLoginPage = (window.location.hash || '').indexOf('/login') !== -1

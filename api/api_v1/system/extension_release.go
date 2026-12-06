@@ -212,7 +212,7 @@ func resolveLatestExtensionRelease(ctx context.Context, client *http.Client, rel
 		return fallbackExtensionReleaseInfo(), err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "AnGe-Panel-Extension-Resolver")
+	req.Header.Set("User-Agent", "X-Panel-Extension-Resolver")
 
 	resp, err := client.Do(req)
 	if err != nil {

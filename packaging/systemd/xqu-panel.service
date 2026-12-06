@@ -1,0 +1,17 @@
+[Unit]
+Description=X-Panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=xqu-panel
+Group=xqu-panel
+WorkingDirectory=/opt/xqu-panel
+ExecStart=/opt/xqu-panel/xqu-panel
+Restart=always
+RestartSec=2
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target

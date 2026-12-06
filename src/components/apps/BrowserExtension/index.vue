@@ -16,7 +16,7 @@ type DetectState =
   | 'installed_unconnected'
   | 'not_installed'
 
-const BRIDGE_CHANNEL = 'ange-panel-extension-bridge'
+const BRIDGE_CHANNEL = 'x-panel-extension-bridge'
 const BRIDGE_VERSION = 1
 const GITHUB_RELEASES_URL = 'https://github.com/kermit6060-png/X-Panel/releases'
 const GITHUB_EXTENSION_DOWNLOAD_URL = 'https://github.com/kermit6060-png/X-Panel/releases/latest/download/x-panel-extension.zip'
