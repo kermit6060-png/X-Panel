@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="xpanel-teal" x1="400" y1="60" x2="200" y2="452" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#14B8A6"/>
+      <stop offset="48%" stop-color="#0F766E"/>
+      <stop offset="100%" stop-color="#115E59"/>
+    </linearGradient>
+  </defs>
+  <line x1="100" y1="100" x2="412" y2="412" stroke="#111827" stroke-width="130" stroke-linecap="round"/>
+  <line x1="412" y1="100" x2="100" y2="412" stroke="url(#xpanel-teal)" stroke-width="130" stroke-linecap="round"/>
+</svg>

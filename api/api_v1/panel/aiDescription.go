@@ -1,0 +1,458 @@
+package panel
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"sun-panel/api/api_v1/common/apiReturn"
+	"sun-panel/api/api_v1/common/base"
+	"sun-panel/global"
+	"sun-panel/models"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+// AIConfig AI 配置
+type AIConfig struct {
+	Provider string `json:"provider"` // workers-ai, gemini, openai
+	APIKey   string `json:"apiKey"`
+	BaseURL  string `json:"baseUrl"`
+	Model    string `json:"model"`
+}
+
+// GenerateDescriptionRequest AI 生成描述请求
+type GenerateDescriptionRequest struct {
+	URL   string `json:"url"`
+	Title string `json:"title"`
+}
+
+// GenerateDescriptionResponse AI 生成描述响应
+type GenerateDescriptionResponse struct {
+	Description string `json:"description"`
+}
+
+// OpenAIChatRequest OpenAI 兼容的聊天请求
+type OpenAIChatRequest struct {
+	Model    string              `json:"model"`
+	Messages []OpenAIChatMessage `json:"messages"`
+	Stream   bool                `json:"stream"`
+}
+
+// OpenAIChatMessage OpenAI 聊天消息
+type OpenAIChatMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+// OpenAIChatResponse OpenAI 聊天响应
+type OpenAIChatResponse struct {
+	Choices []struct {
+		Message struct {
+			Content string `json:"content"`
+		} `json:"message"`
+	} `json:"choices"`
+}
+
+// GeminiRequest Gemini 请求
+type GeminiRequest struct {
+	Contents []GeminiContent `json:"contents"`
+}
+
+// GeminiContent Gemini 内容
+type GeminiContent struct {
+	Parts []GeminiPart `json:"parts"`
+}
+
+// GeminiPart Gemini 部分
+type GeminiPart struct {
+	Text string `json:"text"`
+}
+
+// GeminiResponse Gemini 响应
+type GeminiResponse struct {
+	Candidates []struct {
+		Content struct {
+			Parts []struct {
+				Text string `json:"text"`
+			} `json:"parts"`
+		} `json:"content"`
+	} `json:"candidates"`
+}
+
+// WorkersAIRequest Workers AI 请求
+type WorkersAIRequest struct {
+	Messages []OpenAIChatMessage `json:"messages"`
+}
+
+// WorkersAIResponse Workers AI 响应
+type WorkersAIResponse struct {
+	Result struct {
+		Response string `json:"response"`
+	} `json:"result"`
+}
+
+// getAIConfig 获取 AI 配置，默认使用 OpenAI 兼容（FREE 网关）
+func getAIConfig(c *gin.Context) AIConfig {
+	// 默认配置：OpenAI 兼容，指向 VM206 FREE 网关
+	config := AIConfig{
+		Provider: "openai",
+		APIKey:   "",
+		BaseURL:  "http://192.168.1.60:3001/v1",
+		Model:    "auto",
+	}
+
+	// 从数据库读取用户配置 (moduleConfig name="aiConfig")
+	userInfo, _ := base.GetCurrentUserInfo(c)
+	if userInfo.ID != 0 {
+		mCfg := models.ModuleConfig{}
+		if cfg, err := mCfg.GetConfigByUserIdAndName(global.Db, userInfo.ID, "aiConfig"); err == nil && cfg != nil {
+			if v, ok := cfg["provider"]; ok {
+				if s, ok := v.(string); ok && s != "" {
+					config.Provider = s
+				}
+			}
+			if v, ok := cfg["apiKey"]; ok {
+				if s, ok := v.(string); ok {
+					config.APIKey = s
+				}
+			}
+			if v, ok := cfg["baseUrl"]; ok {
+				if s, ok := v.(string); ok && s != "" {
+					config.BaseURL = s
+				}
+			}
+			if v, ok := cfg["model"]; ok {
+				if s, ok := v.(string); ok && s != "" {
+					config.Model = s
+				}
+			}
+		}
+	}
+
+	return config
+}
+
+// callAI 调用 AI 生成描述
+func callAI(config AIConfig, prompt string) (string, error) {
+	switch config.Provider {
+	case "gemini":
+		return callGemini(config, prompt)
+	case "workers-ai":
+		return callWorkersAI(config, prompt)
+	default: // openai
+		return callOpenAI(config, prompt)
+	}
+}
+
+// callOpenAI 调用 OpenAI 兼容接口
+func callOpenAI(config AIConfig, prompt string) (string, error) {
+	aiReq := OpenAIChatRequest{
+		Model:  config.Model,
+		Stream: false,
+		Messages: []OpenAIChatMessage{
+			{Role: "user", Content: prompt},
+		},
+	}
+
+	jsonData, err := json.Marshal(aiReq)
+	if err != nil {
+		return "", fmt.Errorf("构造请求失败: %v", err)
+	}
+
+	client := &http.Client{Timeout: 30 * time.Second}
+	url := config.BaseURL + "/chat/completions"
+	if config.BaseURL == "" {
+		url = "http://192.168.1.60:3001/v1/chat/completions"
+	}
+
+	req, err := http.NewRequest("POST", url, bytes.NewBuffer(jsonData))
+	if err != nil {
+		return "", fmt.Errorf("构造请求失败: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if config.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+config.APIKey)
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("调用 AI 服务失败: %v", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("读取 AI 响应失败: %v", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("AI 服务返回错误: %d", resp.StatusCode)
+	}
+
+	var aiResp OpenAIChatResponse
+	if err := json.Unmarshal(body, &aiResp); err != nil {
+		return "", fmt.Errorf("解析 AI 响应失败: %v", err)
+	}
+
+	if len(aiResp.Choices) == 0 {
+		return "", fmt.Errorf("AI 未返回描述")
+	}
+
+	return aiResp.Choices[0].Message.Content, nil
+}
+
+// callGemini 调用 Google Gemini
+func callGemini(config AIConfig, prompt string) (string, error) {
+	model := config.Model
+	if model == "" {
+		model = "gemini-2.0-flash"
+	}
+
+	gemReq := GeminiRequest{
+		Contents: []GeminiContent{
+			{Parts: []GeminiPart{{Text: prompt}}},
+		},
+	}
+
+	jsonData, err := json.Marshal(gemReq)
+	if err != nil {
+		return "", fmt.Errorf("构造请求失败: %v", err)
+	}
+
+	client := &http.Client{Timeout: 30 * time.Second}
+	url := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s", model, config.APIKey)
+
+	req, err := http.NewRequest("POST", url, bytes.NewBuffer(jsonData))
+	if err != nil {
+		return "", fmt.Errorf("构造请求失败: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("调用 Gemini 失败: %v", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("读取响应失败: %v", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("Gemini 返回错误: %d", resp.StatusCode)
+	}
+
+	var gemResp GeminiResponse
+	if err := json.Unmarshal(body, &gemResp); err != nil {
+		return "", fmt.Errorf("解析响应失败: %v", err)
+	}
+
+	if len(gemResp.Candidates) == 0 || len(gemResp.Candidates[0].Content.Parts) == 0 {
+		return "", fmt.Errorf("Gemini 未返回描述")
+	}
+
+	return gemResp.Candidates[0].Content.Parts[0].Text, nil
+}
+
+// callWorkersAI 调用 Cloudflare Workers AI
+func callWorkersAI(config AIConfig, prompt string) (string, error) {
+	model := config.Model
+	if model == "" {
+		model = "@cf/google/gemma-4-26b-a4b-it"
+	}
+
+	// Workers AI 需要 Account ID 和 API Token
+	// BaseURL 格式: https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}
+	// APIKey 是 Cloudflare API Token
+	aiReq := WorkersAIRequest{
+		Messages: []OpenAIChatMessage{
+			{Role: "user", Content: prompt},
+		},
+	}
+
+	jsonData, err := json.Marshal(aiReq)
+	if err != nil {
+		return "", fmt.Errorf("构造请求失败: %v", err)
+	}
+
+	client := &http.Client{Timeout: 30 * time.Second}
+	url := config.BaseURL
+	if url == "" {
+		return "", fmt.Errorf("请配置 Workers AI 的 BaseURL (格式: https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model})")
+	}
+
+	req, err := http.NewRequest("POST", url, bytes.NewBuffer(jsonData))
+	if err != nil {
+		return "", fmt.Errorf("构造请求失败: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+config.APIKey)
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("调用 Workers AI 失败: %v", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("读取响应失败: %v", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("Workers AI 返回错误: %d", resp.StatusCode)
+	}
+
+	var wResp WorkersAIResponse
+	if err := json.Unmarshal(body, &wResp); err != nil {
+		return "", fmt.Errorf("解析响应失败: %v", err)
+	}
+
+	if wResp.Result.Response == "" {
+		return "", fmt.Errorf("Workers AI 未返回描述")
+	}
+
+	return wResp.Result.Response, nil
+}
+
+// GenerateDescription AI 生成网站描述
+// @Summary AI 生成网站描述
+// @Description 根据网址和标题，使用 AI 生成网站描述
+// @Tags Panel
+// @Accept json
+// @Produce json
+// @Param body body GenerateDescriptionRequest true "网址和标题"
+// @Success 200 {object} apiReturn.Response{data=GenerateDescriptionResponse}
+// @Router /panel/item/generateDescription [post]
+func (i *ItemIcon) GenerateDescription(c *gin.Context) {
+	var req GenerateDescriptionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		apiReturn.ErrorParamFomat(c, "参数错误")
+		return
+	}
+
+	if req.URL == "" && req.Title == "" {
+		apiReturn.ErrorParamFomat(c, "网址和标题不能都为空")
+		return
+	}
+
+	// 构造 AI 提示词
+	prompt := fmt.Sprintf("请为以下网站生成一段简短的中文描述（15-20字）：\n网址：%s\n标题：%s\n\n要求：简洁明了，突出网站的主要功能和特点。", req.URL, req.Title)
+
+	// 获取 AI 配置并调用
+	config := getAIConfig(c)
+	description, err := callAI(config, prompt)
+	if err != nil {
+		apiReturn.Error(c, err.Error())
+		return
+	}
+
+	if description == "" {
+		apiReturn.Error(c, "AI 返回的描述为空")
+		return
+	}
+
+	apiReturn.SuccessData(c, GenerateDescriptionResponse{
+		Description: description,
+	})
+}
+
+// BatchGenerateResponse 批量生成响应
+type BatchGenerateResponse struct {
+	Total     int `json:"total"`
+	Success   int `json:"success"`
+	Failed    int `json:"failed"`
+	Skipped   int `json:"skipped"`
+}
+
+// BatchGenerateDescriptions 批量为没有描述的链接生成描述
+// @Summary 批量生成描述
+// @Description 扫描所有没有描述的链接，调用 AI 生成简介
+// @Tags Panel
+// @Produce json
+// @Success 200 {object} apiReturn.Response{data=BatchGenerateResponse}
+// @Router /panel/item/batchGenerateDescriptions [post]
+func (i *ItemIcon) BatchGenerateDescriptions(c *gin.Context) {
+	userInfo, _ := base.GetCurrentUserInfo(c)
+	if userInfo.ID == 0 {
+		apiReturn.Error(c, "未登录")
+		return
+	}
+
+	// 查找所有没有描述的项目
+	var items []models.ItemIcon
+	if err := global.Db.Raw("SELECT * FROM item_icon WHERE (description IS NULL OR TRIM(description) = '') AND deleted_at IS NULL").Scan(&items).Error; err != nil {
+		apiReturn.Error(c, "查询失败: "+err.Error())
+		return
+	}
+
+	if len(items) == 0 {
+		apiReturn.SuccessData(c, BatchGenerateResponse{Total: 0, Success: 0, Failed: 0, Skipped: 0})
+		return
+	}
+
+	config := getAIConfig(c)
+	result := BatchGenerateResponse{Total: len(items)}
+
+	for _, item := range items {
+		if item.Url == "" && item.Title == "" {
+			result.Skipped++
+			continue
+		}
+
+		prompt := fmt.Sprintf("请为以下网站生成一段简短的中文描述（15-20字）：\n网址：%s\n标题：%s\n\n要求：简洁明了，突出网站的主要功能和特点。", item.Url, item.Title)
+		description, err := callAI(config, prompt)
+		if err != nil {
+			result.Failed++
+			continue
+		}
+
+		if description == "" {
+			result.Failed++
+			continue
+		}
+
+		// 更新数据库
+		if err := global.Db.Model(&models.ItemIcon{}).Where("id = ?", item.ID).Update("description", description).Error; err != nil {
+			result.Failed++
+			continue
+		}
+
+		result.Success++
+		// 避免请求过快，延迟 1.5 秒
+		time.Sleep(1500 * time.Millisecond)
+	}
+
+	apiReturn.SuccessData(c, result)
+}
+
+// CountMissingDescriptionsResponse 缺少描述的链接数量
+type CountMissingDescriptionsResponse struct {
+	Count int `json:"count"`
+}
+
+// CountMissingDescriptions 统计缺少描述的链接数量
+// @Summary 统计缺少描述的链接
+// @Tags Panel
+// @Produce json
+// @Success 200 {object} apiReturn.Response{data=CountMissingDescriptionsResponse}
+// @Router /panel/item/countMissingDescriptions [post]
+func (i *ItemIcon) CountMissingDescriptions(c *gin.Context) {
+	userInfo, _ := base.GetCurrentUserInfo(c)
+	if userInfo.ID == 0 {
+		apiReturn.Error(c, "未登录")
+		return
+	}
+
+	var count int64
+	if err := global.Db.Raw("SELECT COUNT(*) FROM item_icon WHERE (description IS NULL OR TRIM(description) = '') AND deleted_at IS NULL").Scan(&count).Error; err != nil {
+		apiReturn.Error(c, "查询失败: "+err.Error())
+		return
+	}
+
+	apiReturn.SuccessData(c, CountMissingDescriptionsResponse{Count: int(count)})
+}

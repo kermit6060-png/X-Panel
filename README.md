@@ -1,0 +1,328 @@
+[[ 简体中文 ]](https://github.com/kermit6060-png/xqu-panel/blob/main/README.md) |
+[[ English ]](https://github.com/kermit6060-png/xqu-panel/blob/main/README_EN.md)
+
+<div align="center">
+
+
+# X-Panel
+
+[![GitHub Release](https://img.shields.io/github/v/release/kermit6060-png/xqu-panel?color=0F766E&label=Release)](https://github.com/kermit6060-png/xqu-panel/releases)
+[![GitHub](https://img.shields.io/badge/GitHub-X--Panel-242424?logo=github)](https://github.com/kermit6060-png/xqu-panel)
+[![Docker](https://img.shields.io/badge/GHCR-Docker-1c7aed?logo=docker&logoColor=fff)](https://github.com/kermit6060-png/xqu-panel/pkgs/container/xqu-panel)
+
+**高颜值、轻量级、开箱即用的个人网站导航与网页收藏面板。**
+
+*A modern, lightweight website navigation & webpage bookmarks panel.*
+
+</div>
+
+---
+
+## ✨ 界面预览与核心亮点
+
+### 1) 高度统一的极简视觉与亮暗双主题
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <sub>浅色模式（薄荷蓝壁纸 + 通透磨砂一体化顶栏）</sub>
+    </td>
+    <td width="50%" align="center">
+      <sub>深色模式（独立暗色遮罩 + 柔和低眩光磨砂质感）</sub>
+    </td>
+  </tr>
+</table>
+
+- **全站视觉完全统一**：从首页顶栏、搜索栏、分类页签，到设置中心与各类编辑弹窗，全站采用一致的圆角几何、严谨间距、线性图标与深松石绿主题色体系，界面通透协调、告别拼凑感。
+- **亮暗双主题与智能动态壁纸**：支持「跟随系统 / 亮色 / 暗色」三态切换，亮暗壁纸遮罩独立可调；智能感知可视区壁纸明暗自适应前景字色，深色模式下柔和收敛悬停光晕；亦支持一键切换「纯净画布」模式，无壁纸依然层次分明。
+- **极简一体化顶栏**：单行集齐品牌标题（支持原生划选复制与双击直接改名）、实时时钟日期、模式切换、多引擎搜索（支持 `/` 快捷键与中文输入法安全回车）以及主题、网络切换、设置与一键折叠入口。
+- **开箱即用**：首次启动自动预置精选导航分组、常用站点与离线高清图标壁纸，部署即享完整美学体验。
+
+---
+
+### 2) 网站导航 + 网页收藏双模式，交互直觉顺手
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <sub>网页收藏模式（置顶徽章 + 极简悬停操作 + 行内分组工具）</sub>
+    </td>
+    <td width="50%" align="center">
+      <sub>左侧分组目录轨（悬停预览分组名，点击平滑直达）</sub>
+    </td>
+  </tr>
+</table>
+
+- **双模式随心切换**：网站导航提供「小图标宫格 / 详情卡片」双布局，原生 `<a>` 链接完美支持 `Ctrl / Cmd / Shift` 修饰键打开；网页收藏专为文章、教程与资讯单页设计，支持一键置顶与快捷操作。
+- **顺手自然的快捷操作**：支持站点长按拖拽跨组排序、分组直接拖拽重排、双击顶部标题或分组名原位直接改名、双击任意站点或收藏快速进入编辑；分组支持独立折叠并记忆状态，顶栏一键即可全部收起或展开。
+- **左侧目录轨与跨字段实时检索**：分组较多时悬停左侧目录圆点即可预览并平滑跳转；切换模式保留搜索词，实时检索标题、网址、描述与多行备注。
+
+---
+
+### 3) 全局网络切换 & 多链接右键菜单
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <sub>全局网络切换（一键切换默认 / 第 2 / 第 3 等多条线路）</sub>
+    </td>
+    <td width="50%" align="center">
+      <sub>增强右键菜单（主链接与多附加链接一键复制 + 跨组级联移动）</sub>
+    </td>
+  </tr>
+</table>
+
+- **一键全局切换线路**：适合同时维护外网、内网、备用镜像或 API 控制台的场景。顶栏网络切换按钮会自动识别全站多链接配置，一键在「默认链接 / 第 2 链接 / 第 3 链接…」间全局切换并记忆状态；处于非默认线路时显示清晰角标，未配置对应线路的站点自动沿用默认地址。
+- **增强右键菜单**：右键即可直达主链接（可自定义简短说明）及任意多条附加链接，右侧一键复制网址；内置 **「移动到 >」级联分组菜单**，无需打开弹窗即可快速跨组归类。
+
+---
+
+### 4) 清爽项目编辑 & 五源图标生态
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <sub>三页签项目编辑（链接 / 图标 / 备注，结构清晰）</sub>
+    </td>
+    <td width="50%" align="center">
+      <sub>五源图标中心（在线检索、离线自动缓存与像素级微调）</sub>
+    </td>
+  </tr>
+</table>
+
+- **三页签结构化编辑**：右上角集成 `分类 > 分组` 快捷切换，正文按 **链接 / 图标 / 备注** 清晰分区；内置一键获取域名前缀、域名与网页标题、URL 去重校验、不限数量的附加链接，以及支持最多 `4000` 字的多行备注（可搜索、可备份）。
+- **五源离线图标体系**：整合 **站点图标智能探测**、**igoutu 在线搜索**、**Iconify 图标库**（服务端批量聚合缓存，稳定不破图）、**本地上传 / 外链** 与 **文字图标**；选中的在线图标自动落盘本地复用，支持 `±20px` 像素级居中缩放与背景色定制。
+
+---
+
+### 5) AI 智能助手：自动 Logo 与 AI 描述生成
+
+- **自动获取 Logo**：图标编辑器内置「自动获取」，通过 faviconsnap 自动抓取网站官方 Logo，一键填充，无需手动找图。
+- **AI 生成描述**：链接编辑器内置「AI 生成」，调用配置的 AI 模型为网站生成 15–20 字的简短中文描述，详情卡片中一目了然。
+- **AI 设置中心**：支持三家 AI 供应商自由切换——Cloudflare Workers AI、Google Gemini、OpenAI 兼容接口；模型名、API Key、Base URL 均可自定义，默认对接本地网关，开箱即用。
+
+---
+
+### 6) 高自由度外观与版面定制
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <sub>外观与画布定制（全局圆角、透明度、壁纸与精准数值微调）</sub>
+    </td>
+    <td width="50%" align="center">
+      <sub>顶栏文字与时钟样式（字号、颜色、透明度与加粗独立定制）</sub>
+    </td>
+  </tr>
+</table>
+
+- **所见即所得的外观掌控**：全局圆角（`0–30px`）、控件背景透明度（`0%–100%`）、壁纸模糊度（最高 `40px`）与亮暗遮罩全部支持滑块拖动及数值直改，自带宽屏已上传壁纸库随心切换。
+- **精细化顶栏与版面排版**：品牌标题、时间与日期可独立开关，并分别定制字号、颜色（含透明度）与粗细；画布最大宽度、各方向边距、分组间距以及图标行列间距等 8 项排版参数均可自由调节，兼顾极简留白与高密度看板需求。
+- **清爽有序的设置中心**：主题与语言、详细设定、分组拖拽管理、素材库、备份导入导出与账号管理一目了然，个人信息页支持内联改密，操作轻快零负担。
+
+---
+
+### 7) 素材资产管理与防误删保护
+
+
+- **图标与壁纸集中管理**：「图标素材」与「背景壁纸」分栏管理，支持按使用状态（**全部 / 使用中 / 未使用**）筛选、按文件名或关联站点检索及分页浏览。
+- **引用保护 & 一键清理**：实时追踪卡片图标与桌面壁纸的引用关系，使用中的素材自动锁定防误删；筛选「未使用」素材支持二次确认后一键批量清理，轻松保持存储整洁。
+
+---
+
+### 8) 丝滑多语言、亮暗同步登录页与移动端体验
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <sub>浅色登录页（自动同步公开壁纸、圆角与主题语言切换）</sub>
+    </td>
+    <td width="50%" align="center">
+      <sub>深色登录页（深石墨半透明卡片，柔和克制）</sub>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="33.3%" align="center">
+      <sub>移动端网站导航</sub>
+    </td>
+    <td width="33.3%" align="center">
+      <sub>顶栏对称展开工具栏</sub>
+    </td>
+    <td width="33.3%" align="center">
+      <sub>移动端网页收藏</sub>
+    </td>
+  </tr>
+</table>
+
+- **简 / 繁 / 英三语无感切换**：原生完整支持简体中文、繁體中文与 English（自动跟随系统语言），设置中切换语言即时生效、无需刷新页面。
+- **高颜值亮暗登录页**：未登录态自动同步面板公开壁纸、遮罩与全局圆角风格，卡片顶部内置主题与语言切换，兼顾浅色通透与深色质感。
+- **移动端专属打磨**：顶栏工具默认精简收纳，轻点对称展开主题、网络切换、设置与全局折叠，点空白逐级退出防误触；搭配四列均衡宫格、长按二级菜单与防缩放输入框，手机端同样顺手流畅。
+
+---
+
+### 9) 可靠备份、长效会话与全栈安全
+
+- **原子级导入导出**：完整 JSON 备份支持「追加 / 覆盖」双模式，保留分组图标、描述与展示顺序；覆盖导入走服务端单事务全量校验，异常自动整批回滚，绝不损坏原有数据。
+- **轻量极速与长效在线**：前后端按需分包加载、与真实布局一致的骨架屏过渡、强 `ETag` 协商缓存与升级自动清缓存；登录会话持久有效，退出登录或修改密码即时失效。
+- **全栈安全防线**：采用 `bcrypt` 密码哈希、IP 与账号双维度防爆破限流、严格 SVG 净化、SSRF 内网防护、可配置反代信任白名单、同源 `iframe` 隔离及完备的安全响应头（`CSP` / `COOP` / `CORP` / `X-Frame-Options` / `Permissions-Policy`）。
+
+---
+
+## 🐳 Docker 部署（推荐）
+
+在支持 Docker 的设备上执行以下命令即可一键启动：
+
+```bash
+docker run -d --name xqu-panel --restart=unless-stopped \
+  -p 3006:3006 \
+  -v /root/xqu-data:/data \
+  ghcr.io/kermit6060-png/xqu-panel:latest
+```
+
+> 说明：`/root/xqu-data` 会持久化 `conf`、`database`、`uploads`、`runtime` 全部数据，后续升级只需保留该目录即可**无损升级**。也可使用仓库根目录的 [docker-compose.yml](./docker-compose.yml) 启动。
+
+### 无损升级
+
+```bash
+docker pull ghcr.io/kermit6060-png/xqu-panel:latest
+docker stop xqu-panel && docker rm xqu-panel
+docker run -d --name xqu-panel --restart=unless-stopped \
+  -p 3006:3006 \
+  -v /root/xqu-data:/data \
+  ghcr.io/kermit6060-png/xqu-panel:latest
+```
+
+> 提示：如需自定义访问端口，Docker 桥接模式可直接修改宿主机映射 `-p 8080:3006`；使用 `--network host` 模式时可通过 `-e XQU_PORT=8080` 直接指定容器监听端口。
+
+---
+
+## 🐧 Linux 原生部署（支持自定义端口）
+
+提供零依赖纯 Go 静态单二进制（内嵌前端资源，无需 Node/Docker），原生支持 **Ubuntu / Debian / CentOS / Rocky / Fedora / Arch / Alpine / Armbian / PVE** 等发行版，覆盖 `amd64`、`arm64`、`armv7`、`386`、`riscv64` 架构。
+
+### 一键安装（交互或参数指定自定义端口）
+
+```bash
+# 交互式安装（将提示输入自定义端口与数据目录，回车使用默认 3006 与 /opt/xqu-panel）
+curl -fsSL https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-linux.sh | sudo sh
+
+# 或非交互直接指定自定义端口与数据目录（示例：8080 端口）
+curl -fsSL https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-linux.sh | sudo sh -s -- --port 8080 --data-dir /opt/xqu-panel
+```
+
+> 国内网络可前置镜像加速变量：`GH_PROXY=https://gh-proxy.com/ curl -fsSL ...`
+
+### 常用维护（改端口 / 无损升级 / 卸载 / 日志）
+
+```bash
+# 随时修改监听端口并自动重启
+curl -fsSL https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-linux.sh | sudo sh -s -- --set-port 8888
+
+# 保留数据目录与自定义端口无损升级
+curl -fsSL https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-linux.sh | sudo sh -s -- --upgrade
+
+# 卸载服务与程序（默认保留数据目录；加 --purge 可一并清除数据）
+curl -fsSL https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-linux.sh | sudo sh -s -- --uninstall
+
+# 查看服务状态与实时日志 / 重置管理员密码
+sudo systemctl status xqu-panel
+sudo journalctl -u xqu-panel -f
+sudo /usr/local/bin/xqu-panel -data-dir /opt/xqu-panel -password-reset
+```
+
+---
+
+## 📡 OpenWrt 路由器部署（procd + UCI + `.ipk` + LuCI）
+
+专为 OpenWrt 21.02–24.10+ / Snapshot（同时兼容 `opkg` 与 `apk`）/ ImmortalWrt / iStoreOS 优化：
+- **零 CGO 全静态运行**，直接兼容 OpenWrt musl 环境；
+- **闪存友好**：默认不打包 25MB 静态壁纸种子且关闭本地日志文件（日志直进内存 `logread`），避免写满或磨损路由器 Flash；
+- **优雅停机**：收到 `SIGTERM` 自动排空请求并执行 SQLite `WAL checkpoint`，降低路由器重启丢数据风险。
+
+### 方式一：一键安装脚本（推荐，自动识别架构并同步配置 procd / UCI / LuCI）
+
+```sh
+# 默认端口 3006 安装
+sh -c "$(wget -qO- https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-openwrt.sh)"
+
+# 指定自定义端口（如 8080）与外挂存储数据目录（适合内置 Flash 较小的路由器）
+wget -qO /tmp/install-openwrt.sh https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-openwrt.sh
+sh /tmp/install-openwrt.sh --port 8080 --data-dir /mnt/sda1/xqu-panel
+```
+
+### 方式二：安装 Release 中的 `.ipk` 软件包（OpenWrt 21.02–24.10 `opkg`）
+
+> OpenWrt 25.x 已切换为 `apk` 包管理器，推荐使用上方「方式一」一键脚本；OpenWrt 21.02–24.10（`opkg`）两种方式均可。
+
+从 [GitHub Releases](https://github.com/kermit6060-png/xqu-panel/releases) 下载对应架构的 `xqu-panel_<版本>_<架构>.ipk` 及架构无关的 `luci-app-xqu-panel_<版本>_all.ipk`：
+
+```sh
+opkg install xqu-panel_*_*.ipk luci-app-xqu-panel_*_all.ipk
+```
+
+安装完成后刷新 OpenWrt 管理后台，即可在 **「服务 → X-Panel」** 中可视化开关服务、修改自定义端口/数据目录并一键打开面板。
+
+### OpenWrt 修改端口与日常管理
+
+```sh
+# 通过 UCI 一行修改自定义端口并自动重载生效
+uci set xqu-panel.main.port='8080'
+uci commit xqu-panel
+/etc/init.d/xqu-panel restart
+
+# 查看运行日志（内存循环日志，不写闪存）
+logread -e xqu-panel
+
+# 无损升级（保留自定义端口与数据目录）
+sh /tmp/install-openwrt.sh --upgrade
+```
+
+---
+
+## ⚙️ 命令行参数与环境变量参考
+
+自定义监听端口优先级（由高到低）：**`-port` 参数 > `XQU_PORT` 环境变量 > `conf/conf.ini` (`http_port`) > 默认 `3006`**。
+
+| 参数 | 环境变量 | 说明 | 默认值 |
+| :--- | :--- | :--- | :--- |
+| `-port` | `XQU_PORT` | 自定义 HTTP 监听端口（1–65535） | `3006`（或 `conf.ini`） |
+| `-host` | `XQU_HOST` | 自定义绑定地址（如 `127.0.0.1`、`192.168.1.1`） | 空（监听全部网卡） |
+| `-data-dir` | `XQU_DATA_DIR` | 数据根目录（存放 `conf/`、`database/`、`uploads/`、`runtime/`） | 当前目录 |
+| `-web-dir` | `XQU_WEB_DIR` | 可选外部前端目录（存在时优先覆盖内嵌前端） | 自动探测 `./web` 或内置资源 |
+| `-log-file` | `XQU_LOG_FILE` | 是否写入滚动日志文件（`false` 时仅输出 stdout） | `true`（服务脚本默认 `false`） |
+| `-version` | — | 查看版本号与编译架构后退出 | — |
+| `-password-reset` | — | 重置首位管理员密码（可搭配 `-data-dir` 使用） | — |
+
+---
+
+## 🔐 首次登录
+
+访问地址：`http://[部署设备的IP]:3006`
+
+- **默认管理员账号**：`admin`
+- **默认管理员密码**：`admin`
+
+首次启动会自动初始化示例分组、网站/网页链接及离线高清图标壁纸。
+
+> ⚠️ **安全提醒**：首次登录后请尽快在「系统应用 → 我的信息」中修改默认管理员密码！
+
+---
+
+## 📋 文档
+
+- [中文文档](./README.md)
+- [English Documentation](./README_EN.md)
+
+---
+
+## ❤️ 致谢
+
+- 本项目基于 [Sun-Panel v1.3.0 开源版](https://github.com/hslr-s/sun-panel) 与 [AnGe-Panel](https://github.com/liandu2024/AnGe-Panel) 二次开发，感谢两位原作者的辛勤付出与开源精神！
+- 在线图标检索生态接入 [igoutu.cn](https://igoutu.cn/icons) 与 [Iconify](https://iconify.design/)。
+
+---
+
+[![Star History Chart](https://api.star-history.com/svg?repos=kermit6060-png/xqu-panel&type=Date)](https://star-history.com/#kermit6060-png/xqu-panel&Date)

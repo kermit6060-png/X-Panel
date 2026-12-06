@@ -1,0 +1,18 @@
+{
+  "extName": {
+    "message": "X-Panel",
+    "description": "Extension display name"
+  },
+  "extDescription": {
+    "message": "Quickly save active pages to your self-hosted X-Panel navigation or bookmarks, and sync browser bookmark folders.",
+    "description": "Extension short description (max 132 chars for Chrome Web Store)"
+  },
+  "actionTitle": {
+    "message": "X-Panel",
+    "description": "Toolbar button tooltip"
+  },
+  "commandOpenPopup": {
+    "message": "Open X-Panel quick save popup",
+    "description": "Keyboard shortcut description"
+  }
+}

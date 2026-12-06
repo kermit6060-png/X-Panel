@@ -1,0 +1,9 @@
+services:
+  xqu-panel:
+    image: ghcr.io/kermit6060-png/xqu-panel:latest
+    container_name: xqu-panel
+    volumes:
+      - ./data:/data
+    ports:
+      - "3006:3006"
+    restart: unless-stopped
