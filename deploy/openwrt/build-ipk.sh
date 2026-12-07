@@ -135,22 +135,22 @@ else
 		"${DATA_DIR}/usr/share/luci/menu.d" \
 		"${DATA_DIR}/usr/share/rpcd/acl.d"
 
-	cp "${LUCI_SRC}/htdocs/luci-static/resources/view/xqu-panel.js" \
-		"${DATA_DIR}/www/luci-static/resources/view/xqu-panel.js"
-	chmod 0644 "${DATA_DIR}/www/luci-static/resources/view/xqu-panel.js"
+	cp "${LUCI_SRC}/htdocs/luci-static/resources/view/x-panel.js" \
+		"${DATA_DIR}/www/luci-static/resources/view/x-panel.js"
+	chmod 0644 "${DATA_DIR}/www/luci-static/resources/view/x-panel.js"
 
-	cp "${LUCI_SRC}/root/usr/share/luci/menu.d/luci-app-xqu-panel.json" \
-		"${DATA_DIR}/usr/share/luci/menu.d/luci-app-xqu-panel.json"
-	chmod 0644 "${DATA_DIR}/usr/share/luci/menu.d/luci-app-xqu-panel.json"
+	cp "${LUCI_SRC}/root/usr/share/luci/menu.d/luci-app-x-panel.json" \
+		"${DATA_DIR}/usr/share/luci/menu.d/luci-app-x-panel.json"
+	chmod 0644 "${DATA_DIR}/usr/share/luci/menu.d/luci-app-x-panel.json"
 
-	cp "${LUCI_SRC}/root/usr/share/rpcd/acl.d/luci-app-xqu-panel.json" \
-		"${DATA_DIR}/usr/share/rpcd/acl.d/luci-app-xqu-panel.json"
-	chmod 0644 "${DATA_DIR}/usr/share/rpcd/acl.d/luci-app-xqu-panel.json"
+	cp "${LUCI_SRC}/root/usr/share/rpcd/acl.d/luci-app-x-panel.json" \
+		"${DATA_DIR}/usr/share/rpcd/acl.d/luci-app-x-panel.json"
+	chmod 0644 "${DATA_DIR}/usr/share/rpcd/acl.d/luci-app-x-panel.json"
 
 	INSTALLED_KB="$(du -sk "$DATA_DIR" | awk '{print $1}')"
 
 	cat > "${CTRL_DIR}/control" <<EOF
-Package: luci-app-xqu-panel
+Package: luci-app-x-panel
 Version: ${VERSION}-1
 Depends: luci-base
 Section: luci
@@ -187,7 +187,7 @@ EOF
 	make_tar_gz "$DATA_DIR" "${STAGE_DIR}/data.tar.gz"
 	make_tar_gz "$CTRL_DIR" "${STAGE_DIR}/control.tar.gz"
 
-	OUT_FILE="${OUT_DIR}/luci-app-xqu-panel_${VERSION}_all.ipk"
+	OUT_FILE="${OUT_DIR}/luci-app-x-panel_${VERSION}_all.ipk"
 	make_outer_ipk "$STAGE_DIR" "$OUT_FILE"
 	echo "Built: ${OUT_FILE}"
 fi
