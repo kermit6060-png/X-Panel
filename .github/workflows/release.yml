@@ -105,11 +105,13 @@ jobs:
             TAG_NAME="${{ inputs.tag }}"
           fi
           VERSION="${TAG_NAME#v}"
-          awk -v heading="## v${VERSION}" '
-            $0 == heading { found = 1; print; next }
-            found && /^## v/ { exit }
-            found { print }
-          ' UPDATELOG.md > release-notes.md
+          if [ -f UPDATELOG.md ]; then
+            awk -v heading="## v${VERSION}" '
+              $0 == heading { found = 1; print; next }
+              found && /^## v/ { exit }
+              found { print }
+            ' UPDATELOG.md > release-notes.md
+          fi
           if ! test -s release-notes.md; then
             printf '%s\n' "$TAG_NAME" > release-notes.md
           fi
