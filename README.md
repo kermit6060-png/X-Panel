@@ -195,7 +195,7 @@ docker run -d --name xqu-panel --restart=unless-stopped \
   ghcr.io/kermit6060-png/xqu-panel:latest
 ```
 
-> 提示：如需自定义访问端口，Docker 桥接模式可直接修改宿主机映射 `-p 8080:3006`；使用 `--network host` 模式时可通过 `-e XQU_PORT=8080` 直接指定容器监听端口。
+> 提示：如需自定义访问端口，Docker 桥接模式可直接修改宿主机映射 `-p 8080:3006`；使用 `--network host` 模式时可通过 `-e ANGE_PORT=8080` 直接指定容器监听端口。
 
 ---
 
@@ -206,7 +206,7 @@ docker run -d --name xqu-panel --restart=unless-stopped \
 ### 一键安装（交互或参数指定自定义端口）
 
 ```bash
-# 交互式安装（将提示输入自定义端口与数据目录，回车使用默认 3006 与 /opt/xqu-panel）
+# 交互式安装（将提示输入自定义端口与数据目录，回车使用默认 3005 与 /opt/xqu-panel）
 curl -fsSL https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-linux.sh | sudo sh
 
 # 或非交互直接指定自定义端口与数据目录（示例：8080 端口）
@@ -245,7 +245,7 @@ sudo /usr/local/bin/xqu-panel -data-dir /opt/xqu-panel -password-reset
 ### 方式一：一键安装脚本（推荐，自动识别架构并同步配置 procd / UCI / LuCI）
 
 ```sh
-# 默认端口 3006 安装
+# 默认端口 3005 安装
 sh -c "$(wget -qO- https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-openwrt.sh)"
 
 # 指定自定义端口（如 8080）与外挂存储数据目录（适合内置 Flash 较小的路由器）
@@ -282,17 +282,60 @@ sh /tmp/install-openwrt.sh --upgrade
 
 ---
 
+## ☁️ Cloudflare Workers 部署（免费版，无服务器）
+
+本分支（`cf-workers`）支持部署到 Cloudflare Workers 免费版，用 D1 + KV + R2 存数据，不用服务器。
+
+### 1. 在 Cloudflare 控制台建 3 个资源
+
+1. **D1 数据库**：存储和数据库 → D1，创建名为 `x-panel` 的数据库，记下 `database_id`
+2. **KV 命名空间**：存储和数据库 → Workers KV，创建名为 `x-panel-kv` 的命名空间，记下 `id`
+3. **R2 存储桶**：存储和数据库 → R2，创建名为 `x-panel-uploads` 的存储桶
+
+### 2. 连接 GitHub 自动部署
+
+进入 Cloudflare → 计算 → Workers 和 Pages → 创建应用程序 → Continue with GitHub，选择本仓库的 **cf-workers 分支**：
+
+- **构建变量**（高级设置，必填）：
+  - `NODE_VERSION` = `22`
+  - `SKIP_DEPENDENCY_INSTALL` = `true`
+- **构建命令**：
+```bash
+sed -i 's/^name = "x-panel"/name = "<你的Worker名称>"/; s/00000000-0000-0000-0000-000000000000/<你的D1_DATABASE_ID>/g; s/00000000000000000000000000000000/<你的KV_NAMESPACE_ID>/g' wrangler.toml && pnpm --dir worker install --no-frozen-lockfile
+```
+- **部署命令**：
+```bash
+pnpm --dir worker exec wrangler deploy --config ../wrangler.toml
+```
+
+### 3. 配置管理员账号
+
+Worker 设置 → 运行时变量和密钥，添加：
+- `ADMIN_USERNAME`：管理员账号（例如 `admin`）
+- `ADMIN_PASSWORD`：管理员密码
+- `SESSION_SECRET`：32 字节随机十六进制字符串（可选，建议填）
+
+### 4. 初始化数据库并验证
+
+1. 在 D1 数据库 `x-panel` 的控制台执行 `worker/migrations/0001_init.sql` 建表
+2. 确认 Worker 设置 → 绑定中已关联 `DB`、`KV`、`BUCKET`
+3. 打开 `https://<你的Worker名称>.<子域>.workers.dev/` 登录验证
+
+详细步骤见 [DEPLOY_CLOUDFLARE.md](./DEPLOY_CLOUDFLARE.md)。
+
+---
+
 ## ⚙️ 命令行参数与环境变量参考
 
-自定义监听端口优先级（由高到低）：**`-port` 参数 > `XQU_PORT` 环境变量 > `conf/conf.ini` (`http_port`) > 默认 `3006`**。
+自定义监听端口优先级（由高到低）：**`-port` 参数 > `ANGE_PORT` 环境变量 > `conf/conf.ini` (`http_port`) > 默认 `3005`**。
 
 | 参数 | 环境变量 | 说明 | 默认值 |
 | :--- | :--- | :--- | :--- |
-| `-port` | `XQU_PORT` | 自定义 HTTP 监听端口（1–65535） | `3006`（或 `conf.ini`） |
-| `-host` | `XQU_HOST` | 自定义绑定地址（如 `127.0.0.1`、`192.168.1.1`） | 空（监听全部网卡） |
-| `-data-dir` | `XQU_DATA_DIR` | 数据根目录（存放 `conf/`、`database/`、`uploads/`、`runtime/`） | 当前目录 |
-| `-web-dir` | `XQU_WEB_DIR` | 可选外部前端目录（存在时优先覆盖内嵌前端） | 自动探测 `./web` 或内置资源 |
-| `-log-file` | `XQU_LOG_FILE` | 是否写入滚动日志文件（`false` 时仅输出 stdout） | `true`（服务脚本默认 `false`） |
+| `-port` | `ANGE_PORT` | 自定义 HTTP 监听端口（1–65535） | `3005`（或 `conf.ini`） |
+| `-host` | `ANGE_HOST` | 自定义绑定地址（如 `127.0.0.1`、`192.168.1.1`） | 空（监听全部网卡） |
+| `-data-dir` | `ANGE_DATA_DIR` | 数据根目录（存放 `conf/`、`database/`、`uploads/`、`runtime/`） | 当前目录 |
+| `-web-dir` | `ANGE_WEB_DIR` | 可选外部前端目录（存在时优先覆盖内嵌前端） | 自动探测 `./web` 或内置资源 |
+| `-log-file` | `ANGE_LOG_FILE` | 是否写入滚动日志文件（`false` 时仅输出 stdout） | `true`（服务脚本默认 `false`） |
 | `-version` | — | 查看版本号与编译架构后退出 | — |
 | `-password-reset` | — | 重置首位管理员密码（可搭配 `-data-dir` 使用） | — |
 
@@ -300,7 +343,7 @@ sh /tmp/install-openwrt.sh --upgrade
 
 ## 🔐 首次登录
 
-访问地址：`http://[部署设备的IP]:3006`
+访问地址：`http://[部署设备的IP]:3005`
 
 - **默认管理员账号**：`admin`
 - **默认管理员密码**：`admin`
@@ -311,16 +354,25 @@ sh /tmp/install-openwrt.sh --upgrade
 
 ---
 
-## 📋 文档
+## 📋 文档与更新日志
 
 - [中文文档](./README.md)
 - [English Documentation](./README_EN.md)
+- [完整更新日志（UPDATELOG.md）](./UPDATELOG.md)
+
+---
+
+## 🏖️ 交流与生态
+
+- **OPENDOOR**：[按需付费 AI 接口](https://ai.opendoor.sbs)
+- **DownMan**：[极速下载工具](https://downman.sbs)
+- **TOPIP**：[纯净住宅 IP](https://topip.sbs)
 
 ---
 
 ## ❤️ 致谢
 
-- 本项目基于 [Sun-Panel v1.3.0 开源版](https://github.com/hslr-s/sun-panel) 与 [AnGe-Panel](https://github.com/liandu2024/AnGe-Panel) 二次开发，感谢两位原作者的辛勤付出与开源精神！
+- 本项目基于 [Sun-Panel v1.3.0 开源版](https://github.com/hslr-s/sun-panel) 二次开发，感谢原作者的辛勤付出！
 - 在线图标检索生态接入 [igoutu.cn](https://igoutu.cn/icons) 与 [Iconify](https://iconify.design/)。
 
 ---
