@@ -56,3 +56,6 @@ service/web/
 /database/
 uploads/*
 !uploads/.gitkeep
+ange-panel
+dist/*.zip
+public/*.zip
