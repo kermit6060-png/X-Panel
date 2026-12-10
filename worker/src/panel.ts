@@ -525,12 +525,23 @@ async function callWorkersAI(config: AIConfig, prompt: string): Promise<string> 
   const url = config.baseUrl
   if (!url)
     throw new Error('请配置 Workers AI 的 BaseURL (格式: https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model})')
+  // Gemma 4 是推理模型，默认开启思考（thinking），首 call 很容易超过 30 秒
+  // 超时（2026-12-10 实测：The operation was aborted due to timeout）。
+  // 按 Cloudflare 文档关掉思考，只让它直接给答案；描述只要 15-20 字，
+  // max_tokens 256 足够，也能避免模型啰嗦拖时间。只对 gemma-4 加这个参数，
+  // 其他模型不受影响。
+  const requestBody: Record<string, unknown> = {
+    messages: [{ role: 'user', content: prompt }],
+    max_tokens: 256,
+  }
+  if (url.includes('gemma-4'))
+    requestBody.chat_template_kwargs = { enable_thinking: false }
   let resp: Response
   try {
     resp = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
-      body: JSON.stringify({ messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify(requestBody),
       signal: AbortSignal.timeout(AI_TIMEOUT_MS),
     })
   }
