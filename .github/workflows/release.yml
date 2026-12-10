@@ -49,7 +49,7 @@ jobs:
             local goarch="$1"
             local goarm="$2"
             local label="$3"
-            local out_bin="release-bin/xqu-panel_${label}"
+            local out_bin="release-bin/ange-panel_${label}"
             echo "Building linux/${label} (GOARCH=${goarch} GOARM=${goarm})..."
             if [ -n "$goarm" ]; then
               CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" GOARM="$goarm" \
@@ -65,11 +65,11 @@ jobs:
 
             local stage="release-bin/stage_${label}"
             mkdir -p "$stage"
-            cp "$out_bin" "${stage}/xqu-panel"
-            chmod 0755 "${stage}/xqu-panel"
-            cp deploy/linux/xqu-panel.service "${stage}/xqu-panel.service"
-            tar -czf "release-assets/xqu-panel_${VERSION}_linux_${label}.tar.gz" \
-              -C "$stage" xqu-panel xqu-panel.service
+            cp "$out_bin" "${stage}/ange-panel"
+            chmod 0755 "${stage}/ange-panel"
+            cp deploy/linux/ange-panel.service "${stage}/ange-panel.service"
+            tar -czf "release-assets/ange-panel_${VERSION}_linux_${label}.tar.gz" \
+              -C "$stage" ange-panel ange-panel.service
           }
 
           build_one amd64   ""  amd64
@@ -80,19 +80,19 @@ jobs:
 
           # Build OpenWrt .ipk packages (no SDK required)
           chmod +x deploy/openwrt/build-ipk.sh
-          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/xqu-panel_amd64   --arch x86_64                  --out release-assets
-          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/xqu-panel_arm64   --arch aarch64_generic         --out release-assets
-          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/xqu-panel_arm64   --arch aarch64_cortex-a53      --out release-assets
-          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/xqu-panel_arm64   --arch aarch64_cortex-a72      --out release-assets
-          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/xqu-panel_armv7   --arch arm_cortex-a7_neon-vfpv4 --out release-assets
-          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/xqu-panel_armv7   --arch arm_cortex-a9_vfpv3-d16  --out release-assets
-          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/xqu-panel_386     --arch i386_pentium4           --out release-assets
-          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/xqu-panel_riscv64 --arch riscv64_riscv64         --out release-assets
+          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/ange-panel_amd64   --arch x86_64                  --out release-assets
+          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/ange-panel_arm64   --arch aarch64_generic         --out release-assets
+          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/ange-panel_arm64   --arch aarch64_cortex-a53      --out release-assets
+          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/ange-panel_arm64   --arch aarch64_cortex-a72      --out release-assets
+          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/ange-panel_armv7   --arch arm_cortex-a7_neon-vfpv4 --out release-assets
+          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/ange-panel_armv7   --arch arm_cortex-a9_vfpv3-d16  --out release-assets
+          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/ange-panel_386     --arch i386_pentium4           --out release-assets
+          ./deploy/openwrt/build-ipk.sh --version "$VERSION" --bin release-bin/ange-panel_riscv64 --arch riscv64_riscv64         --out release-assets
           ./deploy/openwrt/build-ipk.sh --luci --version "$VERSION" --out release-assets
 
-          # Include browser extension package if present (fixed name for /releases/latest/download/x-panel-extension.zip)
-          if [ -f "public/x-panel-extension.zip" ]; then
-            cp "public/x-panel-extension.zip" "release-assets/x-panel-extension.zip"
+          # Include browser extension package if present (fixed name for /releases/latest/download/ange-panel-extension.zip)
+          if [ -f "public/ange-panel-extension.zip" ]; then
+            cp "public/ange-panel-extension.zip" "release-assets/ange-panel-extension.zip"
           fi
 
           (cd release-assets && shopt -s nullglob && sha256sum *.tar.gz *.ipk *.zip > SHA256SUMS.txt)
@@ -105,13 +105,11 @@ jobs:
             TAG_NAME="${{ inputs.tag }}"
           fi
           VERSION="${TAG_NAME#v}"
-          if [ -f UPDATELOG.md ]; then
-            awk -v heading="## v${VERSION}" '
-              $0 == heading { found = 1; print; next }
-              found && /^## v/ { exit }
-              found { print }
-            ' UPDATELOG.md > release-notes.md
-          fi
+          awk -v heading="## v${VERSION}" '
+            $0 == heading { found = 1; print; next }
+            found && /^## v/ { exit }
+            found { print }
+          ' UPDATELOG.md > release-notes.md
           if ! test -s release-notes.md; then
             printf '%s\n' "$TAG_NAME" > release-notes.md
           fi
