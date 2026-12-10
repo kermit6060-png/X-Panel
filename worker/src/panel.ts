@@ -550,8 +550,17 @@ async function callWorkersAI(config: AIConfig, prompt: string): Promise<string> 
   }
   if (!resp.ok)
     throw new Error(`Workers AI 返回错误: ${resp.status}`)
-  const data = await resp.json() as { result?: { response?: string } }
-  const text = data.result?.response?.trim() ?? ''
+  const data = await resp.json() as {
+    result?: { response?: string }
+    choices?: Array<{ message?: { content?: string } }>
+  }
+  // Gemma 4 不走 result.response，走 OpenAI 式 choices[0].message.content；
+  // 其他模型（如 Llama）走 result.response。两种都取，哪个有取哪个。
+  // 否则 Gemma 4 每次都因 response 为空报“Workers AI 未返回描述”
+  // （2026-12-11 实测：关思考后不再超时，但返回为空）。
+  const text = data.choices?.[0]?.message?.content?.trim()
+    || data.result?.response?.trim()
+    || ''
   if (!text)
     throw new Error('Workers AI 未返回描述')
   return text

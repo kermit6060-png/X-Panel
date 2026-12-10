@@ -61,6 +61,36 @@ describe('panel item generateDescription', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  test('workers-ai Gemma 4：OpenAI 式 choices 形状也要能解析（2026-12-11 实测未返回描述的根因）', async () => {
+    const env = createTestEnv()
+    const app = createTestApp()
+    const token = await adminToken(app, env)
+    await callApi(app, env, '/api/system/moduleConfig/save', {
+      token,
+      body: {
+        name: 'aiConfig',
+        value: {
+          provider: 'workers-ai',
+          apiKey: 'test-token',
+          baseUrl: 'https://api.cloudflare.com/client/v4/accounts/acct123/ai/run/@cf/google/gemma-4-26b-a4b-it',
+          model: '@cf/google/gemma-4-26b-a4b-it',
+        },
+      },
+    })
+    // Gemma 4 不返回 result.response，返回 choices[0].message.content；
+    // 只读 result.response 会误报“Workers AI 未返回描述”。
+    const fetchMock = vi.fn(async () => jsonResponse({ choices: [{ message: { content: '  Gemma 生成的描述  ' } }] }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await callApi(app, env, '/api/panel/item/generateDescription', {
+      token,
+      body: { url: 'https://example.com', title: 'Example' },
+    })
+    expect(res.json.code).toBe(0)
+    expect(res.json.data.description).toBe('Gemma 生成的描述')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   test('openai 兼容：调 baseUrl/chat/completions、解析 choices', async () => {
     const env = createTestEnv()
     const app = createTestApp()
