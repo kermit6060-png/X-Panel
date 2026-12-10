@@ -95,15 +95,14 @@ func TestAboutGetReturnsRuntimeDetails(t *testing.T) {
 	aboutAPI := About{}
 	r.POST("/about", aboutAPI.Get)
 
-	t.Setenv("XQU_RUNTIME_ENV", "openwrt")
-	t.Setenv("XQU_OS_RELEASE", "25.12.5")
+	t.Setenv("ANGE_RUNTIME_ENV", "openwrt")
+	t.Setenv("ANGE_OS_RELEASE", "25.12.5")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/about", nil))
 
 	var resp struct {
 		Code int `json:"code"`
 		Data struct {
-			AppName     string `json:"appName"`
 			VersionName string `json:"versionName"`
 			VersionCode int    `json:"versionCode"`
 			RuntimeEnv  string `json:"runtimeEnv"`
@@ -115,7 +114,7 @@ func TestAboutGetReturnsRuntimeDetails(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || resp.Code != 0 {
 		t.Fatalf("unexpected /about response: %s", w.Body.String())
 	}
-	if resp.Data.AppName != "X-Panel" || resp.Data.RuntimeEnv != "openwrt" || resp.Data.OSRelease != "25.12.5" || resp.Data.ArchLabel == "" {
+	if resp.Data.RuntimeEnv != "openwrt" || resp.Data.OSRelease != "25.12.5" || resp.Data.ArchLabel == "" {
 		t.Fatalf("unexpected about data: %+v", resp.Data)
 	}
 }

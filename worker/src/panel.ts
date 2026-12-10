@@ -412,6 +412,151 @@ function parseBackupBytes(bytes: Uint8Array, filename: string) {
   throw new Error('Invalid ZIP backup archive')
 }
 
+interface AIConfig {
+  provider: string
+  apiKey: string
+  baseUrl: string
+  model: string
+}
+
+// AI 配置：与 Go 版 getAIConfig 一致，从 module_config name="aiConfig" 读，
+// 默认 OpenAI 兼容、指向 VM206 FREE 网关（局域网地址，Worker 访问不到，见 callOpenAI 的提示）。
+async function getAIConfig(env: Env, userId: number): Promise<AIConfig> {
+  const config: AIConfig = {
+    provider: 'openai',
+    apiKey: '',
+    baseUrl: 'http://192.168.1.60:3001/v1',
+    model: 'auto',
+  }
+  const row = await env.DB.prepare(
+    'SELECT value_json FROM module_config WHERE user_id = ? AND name = ? AND deleted_at IS NULL LIMIT 1',
+  ).bind(userId, 'aiConfig').first<{ value_json: string }>()
+  if (!row?.value_json)
+    return config
+  try {
+    const saved = JSON.parse(row.value_json) as Partial<AIConfig>
+    if (typeof saved.provider === 'string' && saved.provider)
+      config.provider = saved.provider
+    if (typeof saved.apiKey === 'string')
+      config.apiKey = saved.apiKey
+    if (typeof saved.baseUrl === 'string' && saved.baseUrl)
+      config.baseUrl = saved.baseUrl
+    if (typeof saved.model === 'string' && saved.model)
+      config.model = saved.model
+  }
+  catch {
+    // 配置损坏时用默认配置
+  }
+  return config
+}
+
+function isPrivateUrl(raw: string): boolean {
+  try {
+    const host = new URL(raw).hostname.toLowerCase()
+    if (host === 'localhost' || host === '::1' || host === '0.0.0.0' || host.endsWith('.local'))
+      return true
+    if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host))
+      return true
+    const m = /^172\.(\d+)\./.exec(host)
+    if (m && Number(m[1]) >= 16 && Number(m[1]) <= 31)
+      return true
+    return false
+  }
+  catch {
+    return false
+  }
+}
+
+const AI_TIMEOUT_MS = 30000
+
+async function callOpenAI(config: AIConfig, prompt: string): Promise<string> {
+  const base = (config.baseUrl || 'http://192.168.1.60:3001/v1').replace(/\/$/, '')
+  if (isPrivateUrl(base))
+    throw new Error('Worker 无法访问局域网地址，请在 AI 设置里改用 Cloudflare Workers AI')
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (config.apiKey)
+    headers.Authorization = `Bearer ${config.apiKey}`
+  let resp: Response
+  try {
+    resp = await fetch(`${base}/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ model: config.model, messages: [{ role: 'user', content: prompt }], stream: false }),
+      signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+    })
+  }
+  catch (error) {
+    throw new Error(`调用 AI 服务失败: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (!resp.ok)
+    throw new Error(`AI 服务返回错误: ${resp.status}`)
+  const data = await resp.json() as { choices?: Array<{ message?: { content?: string } }> }
+  const content = data.choices?.[0]?.message?.content?.trim() ?? ''
+  if (!content)
+    throw new Error('AI 未返回描述')
+  return content
+}
+
+async function callGemini(config: AIConfig, prompt: string): Promise<string> {
+  const model = config.model || 'gemini-2.0-flash'
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(config.apiKey)}`
+  let resp: Response
+  try {
+    resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+      signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+    })
+  }
+  catch (error) {
+    throw new Error(`调用 Gemini 失败: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (!resp.ok)
+    throw new Error(`Gemini 返回错误: ${resp.status}`)
+  const data = await resp.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }
+  const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? ''
+  if (!text)
+    throw new Error('Gemini 未返回描述')
+  return text
+}
+
+async function callWorkersAI(config: AIConfig, prompt: string): Promise<string> {
+  const url = config.baseUrl
+  if (!url)
+    throw new Error('请配置 Workers AI 的 BaseURL (格式: https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model})')
+  let resp: Response
+  try {
+    resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
+      body: JSON.stringify({ messages: [{ role: 'user', content: prompt }] }),
+      signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+    })
+  }
+  catch (error) {
+    throw new Error(`调用 Workers AI 失败: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (!resp.ok)
+    throw new Error(`Workers AI 返回错误: ${resp.status}`)
+  const data = await resp.json() as { result?: { response?: string } }
+  const text = data.result?.response?.trim() ?? ''
+  if (!text)
+    throw new Error('Workers AI 未返回描述')
+  return text
+}
+
+async function callAI(config: AIConfig, prompt: string): Promise<string> {
+  switch (config.provider) {
+    case 'gemini':
+      return callGemini(config, prompt)
+    case 'workers-ai':
+      return callWorkersAI(config, prompt)
+    default:
+      return callOpenAI(config, prompt)
+  }
+}
+
 export function registerPanelRoutes(app: AppHono) {
   app.post('/api/panel/itemIconGroup/edit', requireLogin, async (c) => {
     const body = await readJson(c)
@@ -692,6 +837,30 @@ export function registerPanelRoutes(app: AppHono) {
     return ok(c)
   })
 
+  // AI 生成网站描述（与 Go 版 /panel/item/generateDescription 一致）：
+  // 前端调 POST /panel/item/generateDescription {url, title}，返回 {description}。
+  // 配置从 module_config name="aiConfig" 读（provider/apiKey/baseUrl/model）。
+  app.post('/api/panel/item/generateDescription', requireLogin, async (c) => {
+    const body = await readJson(c)
+    if (!body)
+      return errorParam(c, 'invalid JSON')
+    const url = String(body.url ?? '').trim()
+    const title = String(body.title ?? '').trim()
+    if (!url && !title)
+      return errorParam(c, '网址和标题不能都为空')
+    const prompt = `请为以下网站生成一段简短的中文描述（15-20字）：\n网址：${url}\n标题：${title}\n\n要求：简洁明了，突出网站的主要功能和特点。`
+    const config = await getAIConfig(c.env, c.get('user').id)
+    try {
+      const description = await callAI(config, prompt)
+      if (!description)
+        return errorMsg(c, 'AI 返回的描述为空')
+      return ok(c, { description })
+    }
+    catch (error) {
+      return errorMsg(c, error instanceof Error ? error.message : 'AI 生成失败')
+    }
+  })
+
   app.post('/api/panel/itemIcon/importAppend', requireLogin, async (c) => {
     const body = await readJson(c)
     if (!body)
@@ -800,8 +969,8 @@ export function registerPanelRoutes(app: AppHono) {
     const file = form.file
     if (!(file instanceof Blob))
       return errorParam(c, 'Backup archive file is required')
-    if (file.size > 8 * 1024 * 1024)
-      return errorMsg(c, '备份文件超过 8MB，请缩小后再导入')
+    if (file.size > 32 * 1024 * 1024)
+      return errorMsg(c, '备份文件超过 32MB，请缩小后再导入')
     let manifest: Record<string, unknown>
     try {
       const name = file instanceof File ? file.name : 'backup.zip'

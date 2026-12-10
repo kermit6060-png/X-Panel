@@ -1,7 +1,6 @@
 import { ss } from '@/utils/storage'
 import { PanelPanelConfigStyleEnum, PanelStateNetworkModeEnum } from '@/enums'
 import defaultBackground from '@/assets/defaultBackground.webp'
-import { sanitizeLinkSlotNames } from '@/utils/linkSlots'
 import { DEFAULT_CONTROL_BG_OPACITY, clampControlBgOpacity } from '@/utils/surfaceAppearance'
 
 const LOCAL_NAME = 'panelStorage'
@@ -110,7 +109,6 @@ export function defaultStatePanelConfig(): Panel.panelConfig {
     webpageListGapPx: 10,
     iconRowGapPx: 15,
     iconColGapPx: 5,
-    linkSlotNames: {},
   }
 }
 
@@ -222,7 +220,6 @@ export function normalizePanelConfig(config?: Partial<Panel.panelConfig> | null)
     ? 5
     : clampSpacing(config?.iconColGapPx, 5, 0, 100)
   merged.spacingVersion = 4
-  merged.linkSlotNames = sanitizeLinkSlotNames(config?.linkSlotNames)
   return merged
 }
 

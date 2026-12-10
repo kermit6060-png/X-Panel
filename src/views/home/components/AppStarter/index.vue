@@ -44,6 +44,11 @@ const regularApps = computed<AppItem[]>(() => [
     icon: 'lucide:sliders-horizontal',
   },
   {
+    name: t('apps.aiSettings.appName'),
+    componentName: 'AISettings',
+    icon: 'lucide:key-round',
+  },
+  {
     name: t('apps.itemGroupManage.appName'),
     componentName: 'ItemGroupManage',
     icon: 'lucide:folders',
@@ -52,21 +57,6 @@ const regularApps = computed<AppItem[]>(() => [
     name: t('apps.uploadsFileManager.appName'),
     componentName: 'UploadFileManager',
     icon: 'lucide:folder-up',
-  },
-  {
-    name: t('apps.aiSettings.appName'),
-    componentName: 'AISettings',
-    icon: 'lucide:key-round',
-  },
-  {
-    name: t('apps.linkSlotManage.appName'),
-    componentName: 'LinkSlotManage',
-    icon: 'lucide:network',
-  },
-  {
-    name: t('apps.browserExtension.appName'),
-    componentName: 'BrowserExtension',
-    icon: 'lucide:puzzle',
   },
   {
     name: t('apps.exportImport.appName'),

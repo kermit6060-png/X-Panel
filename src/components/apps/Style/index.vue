@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { UploadFileInfo } from 'naive-ui'
-import { NButton, NColorPicker, NGrid, NGridItem, NInput, NInputGroup, NPopconfirm, NSelect, NSpin, NSwitch, NUpload, NUploadDragger, useMessage } from 'naive-ui'
-import SliderStepperRow from './SliderStepperRow.vue'
+import { NButton, NColorPicker, NGrid, NGridItem, NInput, NInputGroup, NInputNumber, NPopconfirm, NSelect, NSlider, NSpin, NSwitch, NUpload, NUploadDragger, useMessage } from 'naive-ui'
 import { getList } from '@/api/system/file'
 import { RoundCardModal, SvgIcon } from '@/components/common'
 import { useAuthStore, usePanelState } from '@/store'
@@ -419,10 +418,8 @@ async function uploadCloud(showToast = true) {
 }
 
 function resetPanelConfig() {
-  const preservedLinkSlotNames = { ...(panelState.panelConfig.linkSlotNames || {}) }
   suppressNextWatch = true
   panelState.resetPanelConfig()
-  panelState.panelConfig.linkSlotNames = preservedLinkSlotNames
   uploadCloud(true)
   nextTick(() => {
     suppressNextWatch = false
@@ -481,16 +478,35 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="sp-radius-controls" :class="{ 'is-disabled': panelState.panelConfig.globalRadiusEnabled === false }">
-          <SliderStepperRow
-            :label="$t('apps.baseSettings.globalRadiusPx')"
-            :value="currentGlobalRadiusPx"
-            :min="0"
-            :max="30"
-            :step="1"
-            unit="px"
-            :disabled="panelState.panelConfig.globalRadiusEnabled === false"
-            @update:value="handleUpdateGlobalRadiusPx"
-          />
+          <div class="sp-slider-row">
+            <span class="sp-slider-label">{{ $t('apps.baseSettings.globalRadiusPx') }}</span>
+            <NSlider
+              :value="currentGlobalRadiusPx"
+              :min="0"
+              :max="30"
+              :step="1"
+              :disabled="panelState.panelConfig.globalRadiusEnabled === false"
+              class="flex-1"
+              @update:value="handleUpdateGlobalRadiusPx"
+            />
+            <NInputNumber
+              :value="currentGlobalRadiusPx"
+              :min="0"
+              :max="30"
+              :step="1"
+              :precision="0"
+              :show-button="false"
+              :disabled="panelState.panelConfig.globalRadiusEnabled === false"
+              size="tiny"
+              class="sp-slider-input font-mono-tabular"
+              :aria-label="$t('apps.baseSettings.globalRadiusPx')"
+              @update:value="handleUpdateGlobalRadiusPx"
+            >
+              <template #suffix>
+                <span class="sp-slider-unit">px</span>
+              </template>
+            </NInputNumber>
+          </div>
 
           <div class="sp-preset-row">
             <button
@@ -541,15 +557,33 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="sp-radius-controls">
-          <SliderStepperRow
-            :label="$t('apps.baseSettings.controlBgOpacityLabel')"
-            :value="currentControlTransparency"
-            :min="0"
-            :max="100"
-            :step="1"
-            unit="%"
-            @update:value="handleUpdateControlTransparency"
-          />
+          <div class="sp-slider-row">
+            <span class="sp-slider-label">{{ $t('apps.baseSettings.controlBgOpacityLabel') }}</span>
+            <NSlider
+              :value="currentControlTransparency"
+              :min="0"
+              :max="100"
+              :step="1"
+              class="flex-1"
+              @update:value="handleUpdateControlTransparency"
+            />
+            <NInputNumber
+              :value="currentControlTransparency"
+              :min="0"
+              :max="100"
+              :step="1"
+              :precision="0"
+              :show-button="false"
+              size="tiny"
+              class="sp-slider-input font-mono-tabular"
+              :aria-label="$t('apps.baseSettings.controlBgOpacityLabel')"
+              @update:value="handleUpdateControlTransparency"
+            >
+              <template #suffix>
+                <span class="sp-slider-unit">%</span>
+              </template>
+            </NInputNumber>
+          </div>
 
           <div class="sp-preset-row">
             <button
@@ -629,36 +663,89 @@ onBeforeUnmount(() => {
           />
         </div>
 
-        <SliderStepperRow
-          class="mt-3"
-          :label="$t('apps.baseSettings.vague')"
-          :value="currentBackgroundBlur"
-          :min="0"
-          :max="40"
-          :step="1"
-          unit="px"
-          @update:value="handleUpdateBackgroundBlur"
-        />
+        <div class="sp-slider-row mt-3">
+          <span class="sp-slider-label">{{ $t('apps.baseSettings.vague') }}</span>
+          <NSlider
+            :value="currentBackgroundBlur"
+            :min="0"
+            :max="40"
+            :step="1"
+            class="flex-1"
+            @update:value="handleUpdateBackgroundBlur"
+          />
+          <NInputNumber
+            :value="currentBackgroundBlur"
+            :min="0"
+            :max="40"
+            :step="1"
+            :precision="0"
+            :show-button="false"
+            size="tiny"
+            class="sp-slider-input font-mono-tabular"
+            :aria-label="$t('apps.baseSettings.vague')"
+            @update:value="handleUpdateBackgroundBlur"
+          >
+            <template #suffix>
+              <span class="sp-slider-unit">px</span>
+            </template>
+          </NInputNumber>
+        </div>
 
-        <div class="sp-sliders-grid mt-2.5">
-          <SliderStepperRow
-            :label="$t('apps.baseSettings.maskLight')"
-            :value="currentMaskLightPercent"
-            :min="0"
-            :max="90"
-            :step="1"
-            unit="%"
-            @update:value="(v: number) => handleUpdateMaskPercent('backgroundMaskLight', v)"
-          />
-          <SliderStepperRow
-            :label="$t('apps.baseSettings.maskDark')"
-            :value="currentMaskDarkPercent"
-            :min="0"
-            :max="90"
-            :step="1"
-            unit="%"
-            @update:value="(v: number) => handleUpdateMaskPercent('backgroundMaskDark', v)"
-          />
+        <div class="sp-two-col mt-2.5">
+          <div class="sp-slider-row">
+            <span class="sp-slider-label">{{ $t('apps.baseSettings.maskLight') }}</span>
+            <NSlider
+              :value="currentMaskLightPercent"
+              :min="0"
+              :max="90"
+              :step="1"
+              class="flex-1"
+              @update:value="(v: number | number[]) => handleUpdateMaskPercent('backgroundMaskLight', v)"
+            />
+            <NInputNumber
+              :value="currentMaskLightPercent"
+              :min="0"
+              :max="90"
+              :step="1"
+              :precision="0"
+              :show-button="false"
+              size="tiny"
+              class="sp-slider-input font-mono-tabular"
+              :aria-label="$t('apps.baseSettings.maskLight')"
+              @update:value="(v: number | null) => handleUpdateMaskPercent('backgroundMaskLight', v)"
+            >
+              <template #suffix>
+                <span class="sp-slider-unit">%</span>
+              </template>
+            </NInputNumber>
+          </div>
+          <div class="sp-slider-row">
+            <span class="sp-slider-label">{{ $t('apps.baseSettings.maskDark') }}</span>
+            <NSlider
+              :value="currentMaskDarkPercent"
+              :min="0"
+              :max="90"
+              :step="1"
+              class="flex-1"
+              @update:value="(v: number | number[]) => handleUpdateMaskPercent('backgroundMaskDark', v)"
+            />
+            <NInputNumber
+              :value="currentMaskDarkPercent"
+              :min="0"
+              :max="90"
+              :step="1"
+              :precision="0"
+              :show-button="false"
+              size="tiny"
+              class="sp-slider-input font-mono-tabular"
+              :aria-label="$t('apps.baseSettings.maskDark')"
+              @update:value="(v: number | null) => handleUpdateMaskPercent('backgroundMaskDark', v)"
+            >
+              <template #suffix>
+                <span class="sp-slider-unit">%</span>
+              </template>
+            </NInputNumber>
+          </div>
         </div>
       </div>
     </section>
@@ -767,16 +854,33 @@ onBeforeUnmount(() => {
                 </label>
               </div>
             </div>
-            <SliderStepperRow
-              :label="$t('apps.baseSettings.fontSizeLabel')"
-              :aria-label="`${$t('apps.baseSettings.heroTitleItem')} ${$t('apps.baseSettings.fontSizeLabel')}`"
-              :value="currentHeroTitleSize"
-              :min="HERO_TITLE_SIZE_MIN_PX"
-              :max="HERO_TITLE_SIZE_MAX_PX"
-              :step="1"
-              unit="px"
-              @update:value="(v: number) => handleHeroSizeChange('topHeaderTitleSizePx', v, HERO_TITLE_SIZE_MIN_PX, HERO_TITLE_SIZE_MAX_PX)"
-            />
+            <div class="sp-slider-row">
+              <span class="sp-slider-label">{{ $t('apps.baseSettings.fontSizeLabel') }}</span>
+              <NSlider
+                :value="currentHeroTitleSize"
+                :min="HERO_TITLE_SIZE_MIN_PX"
+                :max="HERO_TITLE_SIZE_MAX_PX"
+                :step="1"
+                class="flex-1"
+                @update:value="(v: number | number[]) => handleHeroSizeChange('topHeaderTitleSizePx', v, HERO_TITLE_SIZE_MIN_PX, HERO_TITLE_SIZE_MAX_PX)"
+              />
+              <NInputNumber
+                :value="currentHeroTitleSize"
+                :min="HERO_TITLE_SIZE_MIN_PX"
+                :max="HERO_TITLE_SIZE_MAX_PX"
+                :step="1"
+                :precision="0"
+                :show-button="false"
+                size="tiny"
+                class="sp-slider-input font-mono-tabular"
+                :aria-label="`${$t('apps.baseSettings.heroTitleItem')} ${$t('apps.baseSettings.fontSizeLabel')}`"
+                @update:value="(v: number | null) => handleHeroSizeChange('topHeaderTitleSizePx', v, HERO_TITLE_SIZE_MIN_PX, HERO_TITLE_SIZE_MAX_PX)"
+              >
+                <template #suffix>
+                  <span class="sp-slider-unit">px</span>
+                </template>
+              </NInputNumber>
+            </div>
           </div>
 
           <!-- 2. 中间分隔 | -->
@@ -868,16 +972,33 @@ onBeforeUnmount(() => {
                 </label>
               </div>
             </div>
-            <SliderStepperRow
-              :label="$t('apps.baseSettings.fontSizeLabel')"
-              :aria-label="`${$t('apps.baseSettings.heroClockTimeItem')} ${$t('apps.baseSettings.fontSizeLabel')}`"
-              :value="currentHeroTimeSize"
-              :min="HERO_TIME_SIZE_MIN_PX"
-              :max="HERO_TIME_SIZE_MAX_PX"
-              :step="1"
-              unit="px"
-              @update:value="(v: number) => handleHeroSizeChange('topClockTimeSizePx', v, HERO_TIME_SIZE_MIN_PX, HERO_TIME_SIZE_MAX_PX)"
-            />
+            <div class="sp-slider-row">
+              <span class="sp-slider-label">{{ $t('apps.baseSettings.fontSizeLabel') }}</span>
+              <NSlider
+                :value="currentHeroTimeSize"
+                :min="HERO_TIME_SIZE_MIN_PX"
+                :max="HERO_TIME_SIZE_MAX_PX"
+                :step="1"
+                class="flex-1"
+                @update:value="(v: number | number[]) => handleHeroSizeChange('topClockTimeSizePx', v, HERO_TIME_SIZE_MIN_PX, HERO_TIME_SIZE_MAX_PX)"
+              />
+              <NInputNumber
+                :value="currentHeroTimeSize"
+                :min="HERO_TIME_SIZE_MIN_PX"
+                :max="HERO_TIME_SIZE_MAX_PX"
+                :step="1"
+                :precision="0"
+                :show-button="false"
+                size="tiny"
+                class="sp-slider-input font-mono-tabular"
+                :aria-label="`${$t('apps.baseSettings.heroClockTimeItem')} ${$t('apps.baseSettings.fontSizeLabel')}`"
+                @update:value="(v: number | null) => handleHeroSizeChange('topClockTimeSizePx', v, HERO_TIME_SIZE_MIN_PX, HERO_TIME_SIZE_MAX_PX)"
+              >
+                <template #suffix>
+                  <span class="sp-slider-unit">px</span>
+                </template>
+              </NInputNumber>
+            </div>
           </div>
 
           <!-- 4. 日期 -->
@@ -922,16 +1043,33 @@ onBeforeUnmount(() => {
                 </label>
               </div>
             </div>
-            <SliderStepperRow
-              :label="$t('apps.baseSettings.fontSizeLabel')"
-              :aria-label="`${$t('apps.baseSettings.heroClockDateItem')} ${$t('apps.baseSettings.fontSizeLabel')}`"
-              :value="currentHeroDateSize"
-              :min="HERO_DATE_SIZE_MIN_PX"
-              :max="HERO_DATE_SIZE_MAX_PX"
-              :step="1"
-              unit="px"
-              @update:value="(v: number) => handleHeroSizeChange('topClockDateSizePx', v, HERO_DATE_SIZE_MIN_PX, HERO_DATE_SIZE_MAX_PX)"
-            />
+            <div class="sp-slider-row">
+              <span class="sp-slider-label">{{ $t('apps.baseSettings.fontSizeLabel') }}</span>
+              <NSlider
+                :value="currentHeroDateSize"
+                :min="HERO_DATE_SIZE_MIN_PX"
+                :max="HERO_DATE_SIZE_MAX_PX"
+                :step="1"
+                class="flex-1"
+                @update:value="(v: number | number[]) => handleHeroSizeChange('topClockDateSizePx', v, HERO_DATE_SIZE_MIN_PX, HERO_DATE_SIZE_MAX_PX)"
+              />
+              <NInputNumber
+                :value="currentHeroDateSize"
+                :min="HERO_DATE_SIZE_MIN_PX"
+                :max="HERO_DATE_SIZE_MAX_PX"
+                :step="1"
+                :precision="0"
+                :show-button="false"
+                size="tiny"
+                class="sp-slider-input font-mono-tabular"
+                :aria-label="`${$t('apps.baseSettings.heroClockDateItem')} ${$t('apps.baseSettings.fontSizeLabel')}`"
+                @update:value="(v: number | null) => handleHeroSizeChange('topClockDateSizePx', v, HERO_DATE_SIZE_MIN_PX, HERO_DATE_SIZE_MAX_PX)"
+              >
+                <template #suffix>
+                  <span class="sp-slider-unit">px</span>
+                </template>
+              </NInputNumber>
+            </div>
           </div>
         </div>
       </div>
@@ -978,17 +1116,33 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="sp-sliders-grid mt-3">
-        <SliderStepperRow
-          v-for="item in spacingSliderItems"
-          :key="item.key"
-          :label="item.label"
-          :value="getSpacingValue(item.key, item.defaultVal)"
-          :min="0"
-          :max="SPACING_MAX_PX"
-          :step="1"
-          unit="px"
-          @update:value="(v: number) => handleSpacingChange(item.key, v)"
-        />
+        <div v-for="item in spacingSliderItems" :key="item.key" class="sp-slider-row">
+          <span class="sp-slider-label">{{ item.label }}</span>
+          <NSlider
+            :value="getSpacingValue(item.key, item.defaultVal)"
+            :min="0"
+            :max="SPACING_MAX_PX"
+            :step="1"
+            class="flex-1"
+            @update:value="(v: number | number[]) => handleSpacingChange(item.key, v)"
+          />
+          <NInputNumber
+            :value="getSpacingValue(item.key, item.defaultVal)"
+            :min="0"
+            :max="SPACING_MAX_PX"
+            :step="1"
+            :precision="0"
+            :show-button="false"
+            size="tiny"
+            class="sp-slider-input font-mono-tabular"
+            :aria-label="item.label"
+            @update:value="(v: number | null) => handleSpacingChange(item.key, v)"
+          >
+            <template #suffix>
+              <span class="sp-slider-unit">px</span>
+            </template>
+          </NInputNumber>
+        </div>
       </div>
     </section>
 
@@ -1293,6 +1447,48 @@ onBeforeUnmount(() => {
   gap: 12px 16px;
 }
 
+.sp-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sp-slider-label {
+  font-size: 12px;
+  color: var(--sp-ink-secondary);
+  min-width: 76px;
+  flex-shrink: 0;
+}
+
+.sp-slider-val {
+  font-size: 11.5px;
+  color: var(--sp-ink-muted);
+  min-width: 38px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.sp-slider-input {
+  width: 68px;
+  flex-shrink: 0;
+}
+
+.sp-slider-input :deep(.n-input) {
+  border-radius: var(--sp-ui-radius-xs);
+}
+
+.sp-slider-input :deep(.n-input__input-el) {
+  text-align: right;
+  font-size: 12px;
+  padding-right: 2px;
+}
+
+.sp-slider-unit {
+  font-size: 11px;
+  color: var(--sp-ink-muted);
+  user-select: none;
+}
+
 .sp-hero-style-panel {
   display: flex;
   flex-direction: column;
@@ -1373,34 +1569,6 @@ onBeforeUnmount(() => {
   position: relative;
   display: inline-flex;
   align-items: center;
-  width: 118px;
-  height: 28px;
-  flex-shrink: 0;
-}
-
-.sp-hero-color-wrap :deep(.n-color-picker) {
-  width: 100%;
-  height: 28px;
-  border-radius: var(--sp-ui-radius-xs) !important;
-  border: 1px solid var(--sp-border);
-  background-color: var(--sp-surface);
-  transition: border-color var(--sp-dur-fast) var(--sp-ease);
-}
-
-.sp-hero-color-wrap :deep(.n-color-picker:hover) {
-  border-color: var(--sp-hover-border);
-}
-
-.sp-hero-color-wrap :deep(.n-color-picker__fill) {
-  border-radius: max(0px, calc(var(--sp-ui-radius-xs) - 3px)) !important;
-}
-
-.sp-hero-color-wrap :deep(.n-color-picker__value) {
-  font-size: 11.5px;
-  line-height: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding: 0 6px;
 }
 
 .sp-hero-color-wrap.is-auto :deep(.n-color-picker-checkboard) {
@@ -1413,13 +1581,23 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0 8px;
   font-size: 11.5px;
-  line-height: 1;
-  white-space: nowrap;
   color: var(--sp-ink-secondary);
   pointer-events: none;
   user-select: none;
+}
+
+.sp-hero-color-picker {
+  width: 118px;
+}
+
+.sp-hero-color-picker :deep(.n-color-picker-trigger) {
+  height: 28px;
+  border-radius: var(--sp-ui-radius-xs) !important;
+}
+
+.sp-hero-color-picker :deep(.n-color-picker-trigger__value) {
+  font-size: 11.5px;
 }
 
 .sp-hero-color-clear {
@@ -1511,14 +1689,9 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
 }
 
-@media (max-width: 820px) {
-  .sp-sliders-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
 @media (max-width: 640px) {
-  .sp-two-col {
+  .sp-two-col,
+  .sp-sliders-grid {
     grid-template-columns: 1fr;
   }
 }

@@ -31,14 +31,14 @@ describe('panel backup', () => {
     const zipBytes = new Uint8Array(await exported.arrayBuffer())
     const files = unzipSync(zipBytes)
     const manifest = JSON.parse(strFromU8(files['backup.json']))
-    expect(manifest.format).toBe('ange-panel-backup')
+    expect(manifest.format).toBe('x-panel-backup')
     expect(manifest.icons[0].title).toBe('Saved')
     expect(manifest.icons[0].children[0].url).toBe('https://one.example')
     expect(manifest.userConfig.panel.cleanCanvasMode).toBe(true)
 
     const jsonExport = await callApi(app, env, '/api/panel/backup/export?format=json', { token, body: {} })
     expect(jsonExport.json.code).toBe(0)
-    expect(jsonExport.json.data.format).toBe('ange-panel-backup')
+    expect(jsonExport.json.data.format).toBe('x-panel-backup')
     expect(jsonExport.json.data.icons[0].title).toBe('Saved')
 
     await callApi(app, env, '/api/panel/itemIcon/importOverwrite', {
@@ -64,7 +64,7 @@ describe('panel backup', () => {
     expect(style.json.data.panel.cleanCanvasMode).toBe(true)
 
     const extra = {
-      format: 'ange-panel-backup',
+      format: 'x-panel-backup',
       version: 2,
       icons: [{ title: 'JsonGroup', groupType: 'webpage', children: [{ title: 'Page', url: 'https://page.example', icon: { itemType: 2, src: '' } }] }],
     }

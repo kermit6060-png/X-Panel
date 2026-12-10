@@ -38,8 +38,8 @@ export interface AppVariables {
   visitMode: number
 }
 
-export const VERSION_NAME = '2.34'
-export const VERSION_CODE = 234
+export const VERSION_NAME = '2.51'
+export const VERSION_CODE = 251
 
 export const MODE1 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
 export const MODE2 = 'abcdefghijklmnopqrstuvwxyz0123456789'

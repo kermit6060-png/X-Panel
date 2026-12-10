@@ -44,9 +44,9 @@ func ParseRuntimeFlags(fs *flag.FlagSet, args []string) (RuntimeOptions, error) 
 	fs.BoolVar(&opts.GenConfig, "config", false, "Generate configuration file (conf/conf.ini) and exit")
 	fs.BoolVar(&opts.ResetPassword, "password-reset", false, "Reset the password of the first admin user and exit")
 	fs.BoolVar(&opts.ShowVersion, "version", false, "Print version information and exit")
-	fs.StringVar(&opts.Port, "port", "", "Custom HTTP listen port (1-65535), overrides XQU_PORT and conf.ini")
-	fs.StringVar(&opts.Host, "host", "", "Custom HTTP bind host (e.g. 0.0.0.0, 127.0.0.1, 192.168.1.1), overrides XQU_HOST and conf.ini")
-	fs.StringVar(&opts.DataDir, "data-dir", "", "Data directory storing conf/, database/, uploads/, runtime/ (overrides XQU_DATA_DIR)")
+	fs.StringVar(&opts.Port, "port", "", "Custom HTTP listen port (1-65535), overrides ANGE_PORT and conf.ini")
+	fs.StringVar(&opts.Host, "host", "", "Custom HTTP bind host (e.g. 0.0.0.0, 127.0.0.1, 192.168.1.1), overrides ANGE_HOST and conf.ini")
+	fs.StringVar(&opts.DataDir, "data-dir", "", "Data directory storing conf/, database/, uploads/, runtime/ (overrides ANGE_DATA_DIR)")
 	fs.StringVar(&opts.WebDir, "web-dir", "", "Optional external frontend directory overriding embedded web assets")
 	fs.BoolVar(&opts.LogFile, "log-file", true, "Write rotating log file under runtime/runlog (set false for stdout-only journald/OpenWrt logread)")
 
@@ -103,10 +103,10 @@ func ResolveEffectiveListenAddr() (addr string, host string, port int, err error
 	}
 	return ResolveListenAddr(
 		global.ListenHost,
-		os.Getenv("XQU_HOST"),
+		os.Getenv("ANGE_HOST"),
 		cfgHost,
 		global.ListenPort,
-		os.Getenv("XQU_PORT"),
+		os.Getenv("ANGE_PORT"),
 		cfgPort,
 	)
 }
@@ -136,14 +136,14 @@ func ApplyRuntimeOptions(opts RuntimeOptions) error {
 		if strings.TrimSpace(global.BUILDCOMMIT) != "" {
 			commitSuffix = ", commit " + strings.TrimSpace(global.BUILDCOMMIT)
 		}
-		fmt.Printf("X-Panel v%s (%s/%s, %s%s)\n", strings.TrimSpace(v.Version), runtime.GOOS, runtime.GOARCH, runtime.Version(), commitSuffix)
+		fmt.Printf("AnGe-Panel v%s (%s/%s, %s%s)\n", strings.TrimSpace(v.Version), runtime.GOOS, runtime.GOARCH, runtime.Version(), commitSuffix)
 		os.Exit(0)
 	}
 
-	// 日志写入策略：显式 -log-file > XQU_LOG_FILE > 默认 true
+	// 日志写入策略：显式 -log-file > ANGE_LOG_FILE > 默认 true
 	if opts.LogFileSet {
 		global.LogToFile = opts.LogFile
-	} else if envLog, ok := os.LookupEnv("XQU_LOG_FILE"); ok && strings.TrimSpace(envLog) != "" {
+	} else if envLog, ok := os.LookupEnv("ANGE_LOG_FILE"); ok && strings.TrimSpace(envLog) != "" {
 		global.LogToFile = parseBoolEnv(envLog, true)
 	} else {
 		global.LogToFile = true
@@ -164,10 +164,10 @@ func ApplyRuntimeOptions(opts RuntimeOptions) error {
 		execDir = filepath.Dir(exePath)
 	}
 
-	// 决定外部前端目录（显式 -web-dir / XQU_WEB_DIR > origCwd/web > execDir/web；若均不存在则置空走内置 embed.FS）
+	// 决定外部前端目录（显式 -web-dir / ANGE_WEB_DIR > origCwd/web > execDir/web；若均不存在则置空走内置 embed.FS）
 	rawWebDir := strings.TrimSpace(opts.WebDir)
 	if rawWebDir == "" {
-		rawWebDir = strings.TrimSpace(os.Getenv("XQU_WEB_DIR"))
+		rawWebDir = strings.TrimSpace(os.Getenv("ANGE_WEB_DIR"))
 	}
 	if rawWebDir != "" {
 		if absWeb, absErr := filepath.Abs(rawWebDir); absErr == nil {
@@ -183,11 +183,11 @@ func ApplyRuntimeOptions(opts RuntimeOptions) error {
 		global.WebDir = ""
 	}
 
-	// 决定数据目录：显式 -data-dir 始终生效；非 Docker 模式下支持 XQU_DATA_DIR。
-	// （Docker 容器内由 entrypoint.sh 通过 XQU_DATA_DIR 建立 /app/* -> /data/* 软链，保持 CWD=/app 不变）
+	// 决定数据目录：显式 -data-dir 始终生效；非 Docker 模式下支持 ANGE_DATA_DIR。
+	// （Docker 容器内由 entrypoint.sh 通过 ANGE_DATA_DIR 建立 /app/* -> /data/* 软链，保持 CWD=/app 不变）
 	rawDataDir := strings.TrimSpace(opts.DataDir)
 	if rawDataDir == "" && global.ISDOCKER == "" {
-		rawDataDir = strings.TrimSpace(os.Getenv("XQU_DATA_DIR"))
+		rawDataDir = strings.TrimSpace(os.Getenv("ANGE_DATA_DIR"))
 	}
 
 	// 在切换工作目录前先探测外部 seed 目录位置

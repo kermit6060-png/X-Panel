@@ -186,7 +186,7 @@ docker run -d --name xqu-panel --restart=unless-stopped \
   ghcr.io/kermit6060-png/xqu-panel:latest
 ```
 
-> Tip: Customize the port via `-p 8080:3006` in bridge mode, or pass `-e XQU_PORT=8080` when using `--network host`.
+> Tip: Customize the port via `-p 8080:3006` in bridge mode, or pass `-e ANGE_PORT=8080` when using `--network host`.
 
 ---
 
@@ -195,7 +195,7 @@ docker run -d --name xqu-panel --restart=unless-stopped \
 Zero-dependency pure-Go static single binary (frontend assets embedded) for **Ubuntu / Debian / CentOS / Rocky / Fedora / Arch / Alpine / Armbian / PVE** across `amd64`, `arm64`, `armv7`, `386`, and `riscv64`.
 
 ```bash
-# Interactive install (prompts for custom port & data directory; defaults to 3006 & /opt/xqu-panel)
+# Interactive install (prompts for custom port & data directory; defaults to 3005 & /opt/xqu-panel)
 curl -fsSL https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-linux.sh | sudo sh
 
 # Non-interactive install with custom port & data directory
@@ -232,15 +232,15 @@ uci set xqu-panel.main.port='8080' && uci commit xqu-panel && /etc/init.d/xqu-pa
 
 ## ⚙️ CLI Flags & Environment Variables
 
-Port precedence (highest to lowest): **`-port` > `XQU_PORT` > `conf/conf.ini` (`http_port`) > `3006`**.
+Port precedence (highest to lowest): **`-port` > `ANGE_PORT` > `conf/conf.ini` (`http_port`) > `3005`**.
 
 | Flag | Env Var | Description | Default |
 | :--- | :--- | :--- | :--- |
-| `-port` | `XQU_PORT` | Custom HTTP listen port (1–65535) | `3006` (or `conf.ini`) |
-| `-host` | `XQU_HOST` | Custom bind IP/host (e.g. `127.0.0.1`, `192.168.1.1`) | empty (all interfaces) |
-| `-data-dir` | `XQU_DATA_DIR` | Data root storing `conf/`, `database/`, `uploads/`, `runtime/` | current working dir |
-| `-web-dir` | `XQU_WEB_DIR` | Optional external frontend directory overriding embedded assets | `./web` or embedded |
-| `-log-file` | `XQU_LOG_FILE` | Enable rotating file log (`false` = stdout only) | `true` (`false` in service units) |
+| `-port` | `ANGE_PORT` | Custom HTTP listen port (1–65535) | `3005` (or `conf.ini`) |
+| `-host` | `ANGE_HOST` | Custom bind IP/host (e.g. `127.0.0.1`, `192.168.1.1`) | empty (all interfaces) |
+| `-data-dir` | `ANGE_DATA_DIR` | Data root storing `conf/`, `database/`, `uploads/`, `runtime/` | current working dir |
+| `-web-dir` | `ANGE_WEB_DIR` | Optional external frontend directory overriding embedded assets | `./web` or embedded |
+| `-log-file` | `ANGE_LOG_FILE` | Enable rotating file log (`false` = stdout only) | `true` (`false` in service units) |
 | `-version` | — | Print version and architecture and exit | — |
 | `-password-reset` | — | Reset first admin password (works with `-data-dir`) | — |
 
@@ -248,7 +248,7 @@ Port precedence (highest to lowest): **`-port` > `XQU_PORT` > `conf/conf.ini` (`
 
 ## 🔐 First Login
 
-Open `http://[YOUR_SERVER_IP]:3006` in your browser:
+Open `http://[YOUR_SERVER_IP]:3005` in your browser:
 
 - **Default Admin Username**: `admin`
 - **Default Admin Password**: `admin`
@@ -261,6 +261,7 @@ Open `http://[YOUR_SERVER_IP]:3006` in your browser:
 
 - [中文文档](./README.md)
 - [English Documentation](./README_EN.md)
+- [Changelog (UPDATELOG.md)](./UPDATELOG.md)
 
 ---
 
@@ -271,7 +272,7 @@ Open `http://[YOUR_SERVER_IP]:3006` in your browser:
 
 ## ❤️ Credits
 
-- Built upon open-source [Sun-Panel v1.3.0](https://github.com/hslr-s/sun-panel) and [AnGe-Panel](https://github.com/liandu2024/AnGe-Panel) — huge thanks to both original authors!
+- Built upon open-source [Sun-Panel v1.3.0](https://github.com/hslr-s/sun-panel) — huge thanks to the original author!
 - Online icon search powered by [igoutu.cn](https://igoutu.cn/icons) and [Iconify](https://iconify.design/).
 
 ---
