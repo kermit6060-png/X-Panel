@@ -32,8 +32,8 @@ const NaiveProviderContent = defineComponent({
 <template>
   <NLoadingBarProvider>
     <NDialogProvider>
-      <NNotificationProvider>
-        <NMessageProvider>
+      <NNotificationProvider placement="top">
+        <NMessageProvider placement="top">
           <slot />
           <NaiveProviderContent />
         </NMessageProvider>

@@ -173,11 +173,13 @@ func (a *ItemIconGroup) Edit(c *gin.Context) {
 		return
 	}
 
-	req.Title = strings.TrimSpace(req.Title)
+	req.Title = truncateRunes(strings.TrimSpace(req.Title), maxGroupTitleRunes)
 	if req.Title == "" {
 		apiReturn.ErrorParamFomat(c, "Title is mandatory")
 		return
 	}
+	req.Icon = truncateRunes(strings.TrimSpace(req.Icon), 200)
+	req.Description = truncateRunes(strings.TrimSpace(req.Description), 1000)
 
 	rawGroupType := strings.TrimSpace(req.GroupType)
 

@@ -1,4 +1,5 @@
 export type GroupType = 'website' | 'webpage'
+export type SyncDedupMode = 'domain' | 'url'
 export type BookmarkSourceKey = 'bookmarks-bar' | 'other' | 'mobile'
 export type ThemeMode = 'system' | 'light' | 'dark'
 export type LangSetting = 'system' | 'zh-CN' | 'zh-TW' | 'en-US'
@@ -9,6 +10,8 @@ export interface PanelSession {
   token: string
   userId: number
   username: string
+  /** 1 = 管理员，2 = 普通用户 */
+  role?: number
   connectedAt: number
 }
 
@@ -16,11 +19,25 @@ export interface DetectedPanelTab {
   tabId: number
   origin: string
   username: string
+  role?: number
   token: string
   theme?: string
   language?: string
   globalRadiusEnabled?: boolean
   globalRadiusPx?: number
+  extensionSlogan?: string
+}
+
+export interface ExtensionUpdateInfo {
+  currentVersion: string
+  latestVersion: string
+  hasUpdate: boolean
+  tagName: string
+  assetName: string
+  downloadUrl: string
+  releaseUrl: string
+  checkedAt: number
+  source: 'panel_api' | 'github_api'
 }
 
 export interface ExtensionPreferences {
@@ -28,10 +45,16 @@ export interface ExtensionPreferences {
   lang: LangSetting
   globalRadiusEnabled: boolean
   globalRadiusPx: number
+  /** 当前连接站点全局自定义的插件顶栏 Slogan（为空字符串时回退默认多语言文案） */
+  extensionSlogan: string
   lastTargetType: GroupType
   lastWebsiteGroupId: number | null
   lastWebpageGroupId: number | null
   lastBookmarkSource: BookmarkSourceKey
+  /** 是否开启「新建页签打开」自定义默认页 */
+  newTabEnabled: boolean
+  /** 新建页签自定义目标地址；为空字符串时默认跟随当前连接的面板地址 */
+  newTabUrl: string
 }
 
 /** 与后端 models/datatype/itemIcon.go ItemIconIconInfo 保持 1:1 字段对齐 */
@@ -132,6 +155,8 @@ export interface QuickAddPayload {
 }
 
 export interface SyncFoldersPayload {
+  targetType: GroupType
+  dedupMode: SyncDedupMode
   sourceKey: BookmarkSourceKey
   folders: Array<{
     title: string
@@ -142,7 +167,7 @@ export interface SyncFoldersPayload {
   }>
 }
 
-export const BRIDGE_CHANNEL = 'x-panel-extension-bridge'
+export const BRIDGE_CHANNEL = 'ange-panel-extension-bridge'
 export const BRIDGE_VERSION = 1
 
 export type RuntimeRequest =
@@ -151,10 +176,12 @@ export type RuntimeRequest =
     origin: string
     token: string
     username?: string
+    role?: number
     language?: string
     theme?: string
     globalRadiusEnabled?: boolean
     globalRadiusPx?: number
+    extensionSlogan?: string
   }
   | {
     type: 'PANEL_SETTINGS_SYNC'
@@ -163,6 +190,7 @@ export type RuntimeRequest =
     theme?: string
     globalRadiusEnabled?: boolean
     globalRadiusPx?: number
+    extensionSlogan?: string
   }
   | { type: 'SESSION_LOGOUT'; origin: string }
   | { type: 'GET_STATE' }
@@ -173,10 +201,12 @@ export type RuntimeRequest =
     origin: string
     token: string
     username?: string
+    role?: number
     theme?: string
     language?: string
     globalRadiusEnabled?: boolean
     globalRadiusPx?: number
+    extensionSlogan?: string
   }
   | {
     type: 'CONNECT_MANUAL_PANEL'
@@ -193,3 +223,6 @@ export type RuntimeRequest =
   | { type: 'QUICK_ADD_ITEM'; payload: QuickAddPayload }
   | { type: 'SYNC_BOOKMARK_FOLDERS'; payload: SyncFoldersPayload }
   | { type: 'OPEN_PANEL_TAB'; origin?: string }
+  | { type: 'CHECK_EXTENSION_UPDATE'; force?: boolean }
+  | { type: 'OPEN_EXTENSION_DOWNLOAD'; url: string }
+  | { type: 'OPEN_BROWSER_SETTINGS'; url: string; fallbackUrl?: string }

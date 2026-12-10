@@ -1,9 +1,12 @@
 export const CONTROL_BG_LIGHT = '#FFFFFF'
 export const CONTROL_BG_DARK = '#1E2530'
-// 底层字段 controlBgOpacity 存储不透明度（0 = 全透，100 = 实色）；默认 35% 不透明 = 65% 透明度
-export const DEFAULT_CONTROL_BG_OPACITY = 35
+// 底层字段 controlBgOpacity / controlBgHoverOpacity 存储不透明度（0 = 全透，100 = 实色）
+// 默认背景透明度 60%（不透明度 40%），默认鼠标悬停背景透明度 30%（不透明度 70%）
+export const DEFAULT_CONTROL_BG_OPACITY = 40
 export const DEFAULT_CONTROL_BG_TRANSPARENCY = 100 - DEFAULT_CONTROL_BG_OPACITY
-export const HOVER_OPACITY_BOOST = 20
+export const DEFAULT_CONTROL_BG_HOVER_OPACITY = 70
+export const DEFAULT_CONTROL_BG_HOVER_TRANSPARENCY = 100 - DEFAULT_CONTROL_BG_HOVER_OPACITY
+export const HOVER_OPACITY_BOOST = 30
 
 // 动态悬停双色系统：沉稳主题深松石绿（#0F5E57，边框采用半透明柔化）与极浅暖黄（#FEF3C7）
 export const HOVER_DEEP_TEAL = '#0F5E57'
@@ -18,6 +21,20 @@ export function clampControlBgOpacity(raw: unknown, fallback = DEFAULT_CONTROL_B
   if (!Number.isFinite(n))
     return fallback
   return Math.max(0, Math.min(100, Math.round(n)))
+}
+
+export function resolveControlBgHoverOpacity(rawHover: unknown, baseOpacity?: unknown): number {
+  if (rawHover !== undefined && rawHover !== null && rawHover !== '') {
+    const n = Number(rawHover)
+    if (Number.isFinite(n))
+      return Math.max(0, Math.min(100, Math.round(n)))
+  }
+  if (baseOpacity !== undefined && baseOpacity !== null && baseOpacity !== '') {
+    const base = Number(baseOpacity)
+    if (Number.isFinite(base))
+      return Math.min(100, Math.max(0, Math.round(base)) + HOVER_OPACITY_BOOST)
+  }
+  return DEFAULT_CONTROL_BG_HOVER_OPACITY
 }
 
 export function opacityToTransparency(opacityPercent: number): number {
@@ -44,6 +61,7 @@ export interface ComputedSurfaceCssVars {
   '--sp-control-bg': string
   '--sp-control-bg-hover': string
   '--sp-control-blur': string
+  '--sp-floating-blur': string
   '--sp-control-border': string
   '--sp-control-ink': string
   '--sp-control-ink-secondary': string
@@ -95,15 +113,19 @@ export function computeControlSurfaceCssVars(
   isDark: boolean,
   isCleanCanvas: boolean,
   isDarkBackground = isDark,
+  hoverOpacityPercent?: number,
 ): ComputedSurfaceCssVars {
   const opacity = clampControlBgOpacity(opacityPercent)
+  const hoverOpacity = resolveControlBgHoverOpacity(hoverOpacityPercent, opacity)
   // 纯净画布模式无背景图，低不透明度叠在纯色画布上会导致前景与背景难以区分；
   // 非全透档位在纯净画布下平滑映射到 78%–100% 实感表面，保留全透 (0) 选项与顺滑可调性
   const effectiveOpacity = (isCleanCanvas && opacity > 0)
     ? Math.round(78 + (opacity / 100) * 22)
     : opacity
   const alpha = effectiveOpacity / 100
-  const hoverEffectiveOpacity = Math.min(100, effectiveOpacity + HOVER_OPACITY_BOOST)
+  const hoverEffectiveOpacity = (isCleanCanvas && hoverOpacity > 0)
+    ? Math.round(78 + (hoverOpacity / 100) * 22)
+    : hoverOpacity
   const bg = (isCleanCanvas && isDark)
     ? `rgba(34, 42, 56, ${formatAlpha(alpha)})`
     : controlBgRgba(isDark, effectiveOpacity)
@@ -112,6 +134,8 @@ export function computeControlSurfaceCssVars(
     : controlBgRgba(isDark, hoverEffectiveOpacity)
   // 纯净画布模式为纯色背景，开启 backdrop-filter 无视觉增益却消耗大量 GPU 合成层；仅壁纸态半透明时启用模糊
   const blur = (!isCleanCanvas && opacity > 0 && opacity < 100) ? 'blur(12px)' : 'none'
+  // 下拉菜单、右键菜单、气泡与提示条等浮层会覆盖在其他控件上方，非完全实色时保持毛玻璃以兼顾通透与可读性
+  const floatingBlur = (effectiveOpacity < 100 || hoverEffectiveOpacity < 100) ? 'blur(12px)' : 'none'
 
   // 高透明（低不透明度）时以底层画布明暗决定前景色；中高不透明度下浅色配深字、深色(#1E2530)配浅字
   const useLightSurfaceText = effectiveOpacity < 35
@@ -153,14 +177,14 @@ export function computeControlSurfaceCssVars(
     tabsActiveInk = '#111827'
   }
 
-  const tooltipAlpha = formatAlpha(Math.max(isDark ? 0.88 : 0.86, alpha))
-  const tooltipBg = isDark
-    ? `rgba(30, 37, 48, ${tooltipAlpha})`
-    : `rgba(255, 255, 255, ${tooltipAlpha})`
-  const tooltipInk = isDark ? '#F3F6FA' : '#111827'
-  const tooltipBorder = isDark
-    ? 'rgba(255, 255, 255, 0.18)'
-    : (isCleanCanvas ? '#D5DCE6' : 'rgba(15, 23, 42, 0.14)')
+  const tooltipBg = bgHover
+  const useLightTooltipText = hoverEffectiveOpacity < 35
+    ? !isDarkBackground
+    : !isDark
+  const tooltipInk = useLightTooltipText ? '#111827' : '#F3F6FA'
+  const tooltipBorder = useLightTooltipText
+    ? (isCleanCanvas ? '#D5DCE6' : 'rgba(15, 23, 42, 0.14)')
+    : 'rgba(255, 255, 255, 0.18)'
 
   // 四象限动态悬停体系：
   // - 1px 内边框色按组件主题反色（浅色主题 -> 柔和主题绿，暗色主题 -> 极浅淡黄）
@@ -212,6 +236,7 @@ export function computeControlSurfaceCssVars(
     '--sp-control-bg': bg,
     '--sp-control-bg-hover': bgHover,
     '--sp-control-blur': blur,
+    '--sp-floating-blur': floatingBlur,
     '--sp-control-border': border,
     '--sp-control-ink': ink,
     '--sp-control-ink-secondary': inkSecondary,

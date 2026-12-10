@@ -2,11 +2,14 @@
 import { computed } from 'vue'
 import { NModal } from 'naive-ui'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   title?: string
   show: boolean
   size?: 'medium' | 'small' | 'large' | 'huge' | undefined
-}>()
+  maskClosable?: boolean
+}>(), {
+  maskClosable: true,
+})
 
 const emit = defineEmits<{
   (e: 'update:show', show: boolean): void
@@ -26,6 +29,7 @@ const showModal = computed({
     preset="card"
     transform-origin="center"
     :size="size"
+    :mask-closable="maskClosable"
     class="sp-modal-card"
     :title="title"
   >

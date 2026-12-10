@@ -30,7 +30,7 @@ import (
 )
 
 const (
-	defaultUpdateRepo       = "kermit6060-png/X-Panel"
+	defaultUpdateRepo       = "kermit6060-png/xqu-panel"
 	defaultUpdateAPIURL     = "https://api.github.com/repos/" + defaultUpdateRepo + "/releases/latest"
 	defaultUpdateWebLatest  = "https://github.com/" + defaultUpdateRepo + "/releases/latest"
 	defaultUpdateRawBase    = "https://raw.githubusercontent.com/" + defaultUpdateRepo
@@ -110,7 +110,7 @@ func newDefaultUpdateDeps() updateDeps {
 			return runtime.GOARCH
 		},
 		apiURL: func() string {
-			if v := strings.TrimSpace(os.Getenv("XQU_UPDATE_API_URL")); v != "" {
+			if v := strings.TrimSpace(os.Getenv("ANGE_UPDATE_API_URL")); v != "" {
 				return v
 			}
 			return defaultUpdateAPIURL
@@ -247,7 +247,7 @@ func isAllowedUpdateURL(rawURL, extraAllowedHost string) bool {
 	host := strings.ToLower(u.Hostname())
 	extraHost := strings.ToLower(strings.TrimSpace(extraAllowedHost))
 
-	// 测试或企业镜像通过 XQU_UPDATE_API_URL 显式指定的同源 Host 放行（允许 http 本地环回测试）
+	// 测试或企业镜像通过 ANGE_UPDATE_API_URL 显式指定的同源 Host 放行（允许 http 本地环回测试）
 	if extraHost != "" && host == extraHost {
 		return u.Scheme == "https" || u.Scheme == "http"
 	}

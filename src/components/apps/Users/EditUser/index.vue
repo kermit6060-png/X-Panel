@@ -180,6 +180,7 @@ function handleFormEnter(e: KeyboardEvent) {
     v-model:show="show"
     size="small"
     preset="card"
+    :mask-closable="false"
     style="width: 420px; max-width: 92vw;"
     :title="`${userInfo?.id ? $t('common.edit') : $t('common.add')}`"
   >

@@ -33,7 +33,8 @@ const saving = ref(false)
 async function loadConfig() {
   loading.value = true
   try {
-    const data = await getValueByName<AIConfig>('aiConfig')
+    const res = await getValueByName<AIConfig>('aiConfig')
+    const data = res?.data
     if (data) {
       if (data.provider)
         config.value.provider = data.provider

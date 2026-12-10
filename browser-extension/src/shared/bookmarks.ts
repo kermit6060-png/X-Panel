@@ -3,8 +3,9 @@ import type {
   BookmarkSourceSnapshot,
   MergedBookmarkFolder,
   MergedBookmarkItem,
+  SyncDedupMode,
 } from './types'
-import { extractItemDomainKey, isSupportedPageUrl, normalizeNavigationUrl } from './url'
+import { extractItemDomainKey, extractSyncDedupKey, isSupportedPageUrl, normalizeNavigationUrl } from './url'
 
 type BookmarkNodeLike = {
   id: string
@@ -93,13 +94,14 @@ export function resolveBookmarkRoots(
  * 将某个浏览器书签根源拍平为「合并后的第一级目录」列表：
  * - 直接子文件夹保留为一级目录，内部任意深层子目录自动合并至该一级目录
  * - 根目录散落书签归集为单独一项
- * - 自动过滤空文件夹与非 http/https 链接，按完整域名预判重复数量
+ * - 自动过滤空文件夹与非 http/https 链接，按指定去重模式（domain | url）预判重复数量
  */
 export function flattenSourceBookmarks(
   sourceKey: BookmarkSourceKey,
   sourceNode: BookmarkNodeLike | null,
-  existingDomainKeys: Set<string>,
+  existingKeys: Set<string>,
   rootLooseLabel: string,
+  dedupMode: SyncDedupMode = 'domain',
 ): BookmarkSourceSnapshot {
   const nativeTitle = (sourceNode?.title || '').trim() || rootLooseLabel
   if (!sourceNode || !Array.isArray(sourceNode.children)) {
@@ -108,16 +110,17 @@ export function flattenSourceBookmarks(
 
   const folders: MergedBookmarkFolder[] = []
   const looseItems: MergedBookmarkItem[] = []
-  const batchSeenDomains = new Set<string>(existingDomainKeys)
+  const batchSeenKeys = new Set<string>(existingKeys)
 
   const makeItem = (node: BookmarkNodeLike, originPath: string): MergedBookmarkItem | null => {
     if (!node.url || !isSupportedPageUrl(node.url))
       return null
     const url = normalizeNavigationUrl(node.url)
     const domainKey = extractItemDomainKey(url)
-    const isDuplicate = Boolean(domainKey && batchSeenDomains.has(domainKey))
-    if (domainKey && !isDuplicate)
-      batchSeenDomains.add(domainKey)
+    const dedupKey = extractSyncDedupKey(url, dedupMode)
+    const isDuplicate = Boolean(dedupKey && batchSeenKeys.has(dedupKey))
+    if (dedupKey && !isDuplicate)
+      batchSeenKeys.add(dedupKey)
     const title = (node.title || '').trim() || domainKey || url
     return {
       id: node.id,

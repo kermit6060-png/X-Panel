@@ -1,3 +1,5 @@
+import type { SyncDedupMode } from './types'
+
 const MULTI_PART_TLDS = new Set([
   'com.cn',
   'net.cn',
@@ -216,7 +218,9 @@ export function extractItemDomainKey(rawUrl?: string): string {
 }
 
 /**
- * 规范化 URL 用于单条精确去重比对（忽略根路径尾部斜杠与协议/域名大小写）
+ * 规范化 URL 用于单条及按链接精确去重比对（与后端 backup.go extractItemExactURLKey 100% 同构）：
+ * - 统一协议与域名小写、去除主机末尾点号与默认端口（http:80 / https:443）
+ * - 去除路径末尾多余斜杠，保留完整路径、查询串与锚点
  */
 export function normalizeUrlForExactMatch(rawUrl?: string): string {
   const normalized = normalizeNavigationUrl(rawUrl)
@@ -224,11 +228,116 @@ export function normalizeUrlForExactMatch(rawUrl?: string): string {
     return ''
   try {
     const parsed = new URL(normalized)
-    const origin = parsed.origin.toLowerCase()
-    const path = parsed.pathname === '/' ? '' : parsed.pathname
-    return `${origin}${path}${parsed.search}${parsed.hash}`
+    const scheme = parsed.protocol.toLowerCase()
+    const host = parsed.hostname.toLowerCase().replace(/\.+$/, '')
+    if (!host)
+      return normalized.toLowerCase()
+    const port = parsed.port.trim()
+    const isDefaultPort = !port || (scheme === 'http:' && port === '80') || (scheme === 'https:' && port === '443')
+    const hostToken = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
+    const authority = isDefaultPort ? hostToken : `${hostToken}:${port}`
+    const path = parsed.pathname.replace(/\/+$/, '')
+    return `${scheme}//${authority}${path}${parsed.search}${parsed.hash}`
   }
   catch {
     return normalized.toLowerCase()
   }
+}
+
+/**
+ * 按去重模式计算同步去重键：
+ * - 'domain'：按完整域名（含子域名与非默认端口）
+ * - 'url'：按规范化完整链接（保留路径、查询串与锚点）
+ */
+export function extractSyncDedupKey(rawUrl: string | undefined, mode: SyncDedupMode): string {
+  return mode === 'url' ? normalizeUrlForExactMatch(rawUrl) : extractItemDomainKey(rawUrl)
+}
+
+/**
+ * 列表行内精简地址展示（去掉协议头与尾部斜杠，保留路径与参数方便区分同域名不同项目）
+ */
+export function formatCompactUrlDisplay(rawUrl?: string): string {
+  const normalized = normalizeNavigationUrl(rawUrl)
+  if (!normalized)
+    return ''
+  try {
+    const parsed = new URL(normalized)
+    const host = parsed.hostname.toLowerCase().replace(/\.+$/, '')
+    if (!host)
+      return normalized
+    const port = parsed.port.trim()
+    const scheme = parsed.protocol.toLowerCase()
+    const isDefaultPort = !port || (scheme === 'http:' && port === '80') || (scheme === 'https:' && port === '443')
+    const authority = isDefaultPort ? host : `${host}:${port}`
+    const path = parsed.pathname.replace(/\/+$/, '')
+    return `${authority}${path}${parsed.search}${parsed.hash}`
+  }
+  catch {
+    return normalized.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+  }
+}
+
+/**
+ * 规范化手动输入的面板站点地址为标准 origin：
+ * - 省略协议时，对 localhost 与 IPv4 局域网地址默认补 http://（避免 192.168.3.12:3005 被误拼为 https://）
+ * - 公网域名省略协议时默认补 https://
+ * - 严格拒绝非 http/https 协议及非法主机名
+ */
+export function normalizePanelOriginInput(rawUrl?: string): string {
+  const trimmed = (rawUrl || '').trim()
+  if (!trimmed || /\s/.test(trimmed))
+    return ''
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) && !/^https?:\/\//i.test(trimmed))
+    return ''
+  if (/^(?:javascript|data|vbscript|about|mailto|tel|blob):/i.test(trimmed))
+    return ''
+
+  let withScheme = trimmed
+  if (!/^https?:\/\//i.test(trimmed)) {
+    const isLocalOrIp = /^(?:localhost(?::\d+)?(?:\/|$)|(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:\/|$))/i.test(trimmed)
+    withScheme = `${isLocalOrIp ? 'http' : 'https'}://${trimmed}`
+  }
+
+  try {
+    const parsed = new URL(withScheme)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
+      return ''
+    const host = parsed.hostname.toLowerCase()
+    if (!host)
+      return ''
+    if (!(host === 'localhost' || host.includes('.') || host.includes(':')))
+      return ''
+    return parsed.origin
+  }
+  catch {
+    return ''
+  }
+}
+
+export type BrowserBrand = 'edge' | 'chrome' | 'generic'
+
+/**
+ * 识别当前 Chromium 宿主浏览器品牌（用于在书签同步页展示 Chrome / Edge 专属提示文案）
+ */
+export function detectBrowserBrand(
+  userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : '',
+  brands?: ReadonlyArray<{ brand: string }>,
+): BrowserBrand {
+  const brandList = brands
+    ?? (typeof navigator !== 'undefined'
+      ? (navigator as Navigator & { userAgentData?: { brands?: ReadonlyArray<{ brand: string }> } }).userAgentData?.brands
+      : undefined)
+  if (Array.isArray(brandList)) {
+    if (brandList.some(b => /edge/i.test(b.brand)))
+      return 'edge'
+    if (brandList.some(b => /google chrome/i.test(b.brand)))
+      return 'chrome'
+  }
+  if (/\bEdg(?:e|A|iOS)?\//i.test(userAgent))
+    return 'edge'
+  if (/\b(?:OPR|Opera|Vivaldi|YaBrowser|SamsungBrowser|Brave)\//i.test(userAgent))
+    return 'generic'
+  if (/\bChrome\//i.test(userAgent))
+    return 'chrome'
+  return 'generic'
 }

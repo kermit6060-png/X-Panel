@@ -9,7 +9,7 @@ export interface ComputedRadiusTokens {
 }
 
 /**
- * 与 X-Panel 主站 src/hooks/useTheme.ts computeGlobalRadiusTokens 100% 同构：
+ * 与 AnGe-Panel 主站 src/hooks/useTheme.ts computeGlobalRadiusTokens 100% 同构：
  * - enabled === false 或 rawPx === 0 -> 全部退化为 0px 锐利直角
  * - 否则在 0..30px 间按同心几何推导出 base / lg / sm / xs / segInner / check / pill
  */

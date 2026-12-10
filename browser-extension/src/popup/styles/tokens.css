@@ -1,14 +1,14 @@
 :root {
   color-scheme: light;
 
-  /* 字体与动效（100% 复用 X-Panel src/styles/global.less） */
+  /* 字体与动效（100% 复用 AnGe-Panel src/styles/global.less） */
   --sp-font-sans: 'Geist', 'Satoshi', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
   --sp-font-mono: 'Geist Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --sp-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --sp-dur-fast: 160ms;
   --sp-dur-panel: 260ms;
 
-  /* 全局圆角动态令牌（与 X-Panel 主站 useTheme.ts computeGlobalRadiusTokens 100% 同构，由运行时覆盖） */
+  /* 全局圆角动态令牌（与 AnGe-Panel 主站 useTheme.ts computeGlobalRadiusTokens 100% 同构，由运行时覆盖） */
   --sp-ui-radius: 16px;
   --sp-ui-radius-lg: 20px;
   --sp-ui-radius-sm: 13px;
@@ -17,7 +17,7 @@
   --sp-ui-radius-check: 5px;
   --sp-ui-radius-pill: 999px;
 
-  /* Light Mode 色板（100% 复用 X-Panel global.less & useTheme.ts） */
+  /* Light Mode 色板（100% 复用 AnGe-Panel global.less & useTheme.ts） */
   --sp-canvas: #E2E8F0;
   --sp-surface: #FFFFFF;
   --sp-subtle: #E3E7EF;
@@ -51,8 +51,10 @@
   --sp-emerald: #15803D;
   --sp-emerald-bg: rgba(21, 128, 61, 0.10);
   --sp-amber: #B45309;
-  --sp-crimson: #B91C1C;
-  --sp-crimson-bg: rgba(185, 28, 28, 0.08);
+  --sp-crimson: #C83232;
+  --sp-crimson-bg: rgba(200, 50, 50, 0.09);
+  --sp-crimson-bg-hover: rgba(200, 50, 50, 0.16);
+  --sp-crimson-border: rgba(200, 50, 50, 0.30);
   --sp-field-warn: #EA6A15;
   --sp-field-warn-bg: #FFF8F1;
   --sp-field-warn-tint: rgba(234, 106, 21, 0.10);
@@ -73,7 +75,7 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  /* Dark Mode 色板（100% 复用 X-Panel .dark） */
+  /* Dark Mode 色板（100% 复用 AnGe-Panel .dark） */
   --sp-canvas: #0A0D12;
   --sp-surface: #1E2530;
   --sp-subtle: #283140;
@@ -108,6 +110,8 @@
   --sp-amber: #FBBF24;
   --sp-crimson: #F87171;
   --sp-crimson-bg: rgba(248, 113, 113, 0.14);
+  --sp-crimson-bg-hover: rgba(248, 113, 113, 0.22);
+  --sp-crimson-border: rgba(248, 113, 113, 0.34);
   --sp-field-warn: #FB923C;
   --sp-field-warn-bg: #282018;
   --sp-field-warn-tint: rgba(251, 146, 60, 0.14);
@@ -177,7 +181,7 @@ button:focus-visible,
 }
 
 /* =========================================================================
- * 分段控制器（100% 复用 X-Panel .sp-mode-switcher / .sp-segment-group v2.20）
+ * 分段控制器（100% 复用 AnGe-Panel .sp-mode-switcher / .sp-segment-group v2.20）
  * 外高严格 42px（四边 5px 内边距 + 内高 32px），无占位内描边，内块无外框无投影，
  * 外圆角跟随 --sp-ui-radius，内圆角严格 calc(var(--sp-ui-radius) - 5px)
  * ========================================================================= */
@@ -242,7 +246,7 @@ button:focus-visible,
 }
 
 /* =========================================================================
- * 实心主按钮（100% 复用 X-Panel NButton type="primary" size="medium"）
+ * 实心主按钮（100% 复用 AnGe-Panel NButton type="primary" size="medium"）
  * ========================================================================= */
 .btn-primary {
   width: 100%;
@@ -294,7 +298,7 @@ button:focus-visible,
   color: #FFFFFF;
 }
 
-/* 次级按钮（100% 复用 X-Panel 默认 NButton size="medium"） */
+/* 次级按钮（100% 复用 AnGe-Panel 默认 NButton size="medium"） */
 .btn-secondary {
   width: 100%;
   height: 38px;
@@ -330,7 +334,7 @@ button:focus-visible,
 }
 
 /* =========================================================================
- * 顶部方形图标按钮（复用 X-Panel NButton size="small" 纯图标样式）
+ * 顶部方形图标按钮（复用 AnGe-Panel NButton size="small" 纯图标样式）
  * ========================================================================= */
 .icon-btn {
   width: 34px;
@@ -362,7 +366,7 @@ button:focus-visible,
   transform: scale(0.98);
 }
 
-/* 无边框图标按钮（100% 复用 X-Panel .n-card-header__close 28x28 规范） */
+/* 无边框图标按钮（100% 复用 AnGe-Panel .n-card-header__close 28x28 规范） */
 .ghost-icon-btn {
   width: 28px;
   height: 28px;
@@ -395,7 +399,7 @@ button:focus-visible,
 }
 
 /* =========================================================================
- * 表单输入框（100% 复用 X-Panel NInput size="medium"）
+ * 表单输入框（100% 复用 AnGe-Panel NInput size="medium"）
  * ========================================================================= */
 .field-input {
   width: 100%;

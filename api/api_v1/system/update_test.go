@@ -91,16 +91,16 @@ func TestCanSelfUpdateFor(t *testing.T) {
 }
 
 func TestIsAllowedUpdateURL(t *testing.T) {
-	if !isAllowedUpdateURL("https://api.github.com/repos/kermit6060-png/X-Panel/releases/latest", "") {
+	if !isAllowedUpdateURL("https://api.github.com/repos/liandu2024/AnGe-Panel/releases/latest", "") {
 		t.Fatal("api.github.com should be allowed")
 	}
 	if !isAllowedUpdateURL("https://objects.githubusercontent.com/some/asset", "") {
 		t.Fatal("objects.githubusercontent.com should be allowed")
 	}
-	if isAllowedUpdateURL("http://github.com/kermit6060-png/X-Panel/releases/latest", "") {
+	if isAllowedUpdateURL("http://github.com/liandu2024/AnGe-Panel/releases/latest", "") {
 		t.Fatal("plain http github.com should be rejected")
 	}
-	if isAllowedUpdateURL("https://evil.example.com/xqu-panel.tar.gz", "") {
+	if isAllowedUpdateURL("https://evil.example.com/ange-panel.tar.gz", "") {
 		t.Fatal("untrusted host should be rejected")
 	}
 	if !isAllowedUpdateURL("http://127.0.0.1:18080/releases/latest", "127.0.0.1") {
@@ -140,7 +140,7 @@ func TestCheckUpdateHandler(t *testing.T) {
 			TagName:     "v2.27",
 			Name:        "v2.27",
 			Body:        "## v2.27\n- Linux/OpenWrt 自动更新\n- 问题修复",
-			HTMLURL:     "https://github.com/kermit6060-png/X-Panel/releases/tag/v2.27",
+			HTMLURL:     "https://github.com/liandu2024/AnGe-Panel/releases/tag/v2.27",
 			PublishedAt: "2026-12-06T04:00:00Z",
 			Assets: []githubReleaseAsset{
 				{
@@ -212,7 +212,7 @@ func TestCheckUpdateHandler(t *testing.T) {
 func TestApplyUpdateEndToEndAndGuards(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	newBinaryContent := []byte("#!/bin/sh\necho 'X-Panel v2.34 (linux/amd64, go1.23)'\n")
+	newBinaryContent := []byte("#!/bin/sh\necho 'X-Panel v2.27 (linux/amd64, go1.23)'\n")
 	archiveBytes, archiveSHA := buildTestTarGz(t, map[string][]byte{
 		"xqu-panel":         newBinaryContent,
 		"xqu-panel.service": []byte("[Unit]\nDescription=X-Panel\n"),
@@ -348,7 +348,7 @@ func TestApplyUpdateEndToEndAndGuards(t *testing.T) {
 		deps.executablePath = func() (string, error) { return exePath, nil }
 		deps.verifyBinary = func(ctx context.Context, binPath string) error {
 			b, err := os.ReadFile(binPath)
-			if err != nil || !bytes.Contains(b, []byte("X-Panel v2.34")) {
+			if err != nil || !bytes.Contains(b, []byte("X-Panel v2.27")) {
 				return errors.New("unexpected staged content")
 			}
 			return nil

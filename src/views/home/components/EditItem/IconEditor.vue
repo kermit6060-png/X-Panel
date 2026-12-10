@@ -1663,6 +1663,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   max-height: 82px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 .sp-local-chip {
@@ -1739,6 +1740,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   max-height: 224px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 2px;
 }
 

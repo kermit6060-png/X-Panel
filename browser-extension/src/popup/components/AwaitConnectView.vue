@@ -59,7 +59,10 @@ const t = (key: Parameters<typeof translate>[1]) => translate(props.lang, key)
         <span>{{ t('waitingDetect') }}</span>
       </div>
       <button type="button" class="recheck-btn" :disabled="probing" @click="emit('recheck')">
-        {{ t('recheckNow') }}
+        <span>{{ t('recheckNow') }}</span>
+        <svg class="inline-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4.25 2.5L7.75 6L4.25 9.5" />
+        </svg>
       </button>
     </footer>
   </div>
@@ -206,13 +209,33 @@ const t = (key: Parameters<typeof translate>[1]) => translate(props.lang, key)
 }
 
 .recheck-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   font-size: 12.5px;
   font-weight: 500;
+  line-height: 1.4;
   color: var(--sp-accent);
-  transition: color var(--sp-dur-fast) var(--sp-ease);
+  white-space: nowrap;
+  transition: color var(--sp-dur-fast) var(--sp-ease), opacity var(--sp-dur-fast) var(--sp-ease);
 }
 
 .recheck-btn:hover:not(:disabled) {
   color: var(--sp-accent-hover);
+}
+
+.recheck-btn:disabled {
+  opacity: 0.5;
+}
+
+.recheck-btn .inline-chevron {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  transition: transform var(--sp-dur-fast) var(--sp-ease);
+}
+
+.recheck-btn:hover:not(:disabled) .inline-chevron {
+  transform: translateX(1.5px);
 }
 </style>

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { darkTheme, lightTheme } from 'naive-ui'
 import type { AppState, Language, Theme } from './helper'
 import { defaultSetting, getLocalSetting, removeLocalState, setLocalSetting } from './helper'
+import { EXTENSION_SLOGAN_MAX_LENGTH, PANEL_SLOGAN_MAX_LENGTH, sanitizeSloganText } from '@/utils/slogan'
 import { store } from '@/store'
 
 export const useAppStore = defineStore('app-store', {
@@ -22,6 +23,26 @@ export const useAppStore = defineStore('app-store', {
         this.language = language
         this.recordState()
       }
+    },
+
+    setSlogans(slogans: { panelSlogan?: string; extensionSlogan?: string }) {
+      let changed = false
+      if (typeof slogans.panelSlogan === 'string') {
+        const nextPanel = sanitizeSloganText(slogans.panelSlogan, PANEL_SLOGAN_MAX_LENGTH)
+        if (this.panelSlogan !== nextPanel) {
+          this.panelSlogan = nextPanel
+          changed = true
+        }
+      }
+      if (typeof slogans.extensionSlogan === 'string') {
+        const nextExt = sanitizeSloganText(slogans.extensionSlogan, EXTENSION_SLOGAN_MAX_LENGTH)
+        if (this.extensionSlogan !== nextExt) {
+          this.extensionSlogan = nextExt
+          changed = true
+        }
+      }
+      if (changed)
+        this.recordState()
     },
 
     getTheme() {

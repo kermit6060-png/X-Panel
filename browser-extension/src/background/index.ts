@@ -2,15 +2,20 @@ import type {
   GroupType,
   PanelGroupWithItems,
   RuntimeRequest,
+  SyncDedupMode,
   SyncImportResult,
 } from '@/shared/types'
 import { resolveLang, translate } from '@/shared/i18n'
 import {
+  clearAutoReloadedVersion,
   clearSession,
+  clearUpdateCache,
+  getAutoReloadedVersion,
   getGroupsCache,
   getLastPanelOrigin,
   getPreferences,
   getSession,
+  setAutoReloadedVersion,
   setGroupsCache,
   updatePreferences,
 } from '@/shared/storage'
@@ -20,6 +25,14 @@ import {
   isSupportedPageUrl,
   normalizeNavigationUrl,
 } from '@/shared/url'
+import { isTrustedExtensionDownloadUrl, normalizeVersion } from '@/shared/update'
+import { isAllowedBrowserSettingsUrl } from '@/shared/browserInfo'
+import { resolveEffectiveNewTabUrl, shouldRedirectCreatedTab } from '@/shared/newTab'
+import {
+  POPUP_LIFECYCLE_PORT,
+  shouldAutoReloadOnPopupClose,
+  type PopupLifecycleMessage,
+} from '@/shared/reloadGuard'
 import {
   fetchGroupsWithItems,
   fetchSiteFaviconServer,
@@ -35,14 +48,21 @@ import {
   listOpenPanelTabs,
   notifyPanelTabsDataUpdated,
   probeOpenTabsForPanel,
+  reinjectOpenPanelTabs,
   syncPanelRadiusFromServer,
   syncPanelSettingsFromOpenTab,
   syncPanelSettingsToPreferences,
+  syncPanelUserProfileFromServer,
 } from './session'
+import {
+  checkExtensionUpdate,
+  getInstalledExtensionVersion,
+  getValidCachedUpdateInfo,
+} from './updateChecker'
 
-const CTX_ROOT_ID = 'x-panel-ctx-root'
-const CTX_WEBSITE_ID = 'x-panel-ctx-website'
-const CTX_WEBPAGE_ID = 'x-panel-ctx-webpage'
+const CTX_ROOT_ID = 'ange-panel-ctx-root'
+const CTX_WEBSITE_ID = 'ange-panel-ctx-website'
+const CTX_WEBPAGE_ID = 'ange-panel-ctx-webpage'
 
 async function rebuildContextMenus(): Promise<void> {
   const prefs = await getPreferences()
@@ -185,13 +205,98 @@ async function handleContextMenuQuickSave(
 }
 
 chrome.runtime.onInstalled.addListener(() => {
+  void clearAutoReloadedVersion().catch(() => {})
   void rebuildContextMenus()
-  void probeOpenTabsForPanel()
+  void reinjectOpenPanelTabs().finally(() => {
+    void probeOpenTabsForPanel()
+  })
 })
 
 chrome.runtime.onStartup.addListener(() => {
   void rebuildContextMenus()
   void probeOpenTabsForPanel()
+})
+
+// 方案 A：动态监听新建空白页签，开启「新建页签打开」时原地跳转至当前面板或用户指定页面
+chrome.tabs.onCreated.addListener((tab) => {
+  if (!shouldRedirectCreatedTab(tab) || typeof tab.id !== 'number')
+    return
+  const tabId = tab.id
+  void (async () => {
+    try {
+      const [prefs, session, lastPanelOrigin] = await Promise.all([
+        getPreferences(),
+        getSession(),
+        getLastPanelOrigin(),
+      ])
+      const targetUrl = resolveEffectiveNewTabUrl({
+        enabled: prefs.newTabEnabled,
+        customUrl: prefs.newTabUrl,
+        sessionOrigin: session?.origin || '',
+        lastPanelOrigin,
+      })
+      if (!targetUrl)
+        return
+      await chrome.tabs.update(tabId, { url: targetUrl })
+    }
+    catch {
+      // 忽略标签页已关闭等瞬态异常
+    }
+  })()
+})
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== POPUP_LIFECYCLE_PORT)
+    return
+
+  let armedTargetVersion = ''
+
+  port.onMessage.addListener((rawMsg: unknown) => {
+    const msg = rawMsg as PopupLifecycleMessage | null
+    if (!msg || typeof msg !== 'object')
+      return
+    if (msg.type === 'ARM_RELOAD_ON_CLOSE') {
+      armedTargetVersion = normalizeVersion(msg.targetVersion || '')
+    }
+    else if (msg.type === 'CANCEL_ARMED_RELOAD') {
+      armedTargetVersion = ''
+    }
+  })
+
+  port.onDisconnect.addListener(() => {
+    const targetVersion = armedTargetVersion
+    armedTargetVersion = ''
+    if (!targetVersion)
+      return
+
+    void (async () => {
+      try {
+        const runtimeVersion = getInstalledExtensionVersion()
+        const lastAutoReloadedVersion = await getAutoReloadedVersion()
+        if (!shouldAutoReloadOnPopupClose({
+          pendingVersion: targetVersion,
+          runtimeVersion,
+          lastAutoReloadedVersion,
+        })) {
+          return
+        }
+        // 先写入已自动重载标记与清理旧更新缓存，再延迟静默重载，确保同一版本最多自动触发一次
+        await setAutoReloadedVersion(targetVersion)
+        await clearUpdateCache().catch(() => {})
+        setTimeout(() => {
+          try {
+            chrome.runtime.reload()
+          }
+          catch {
+            // ignore reload throttle error
+          }
+        }, 120)
+      }
+      catch {
+        // ignore silent auto-reload failure
+      }
+    })()
+  })
 })
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -216,10 +321,12 @@ async function dispatchMessage(msg: RuntimeRequest): Promise<unknown> {
         origin: msg.origin,
         token: msg.token,
         username: msg.username,
+        role: msg.role,
         theme: msg.theme,
         language: msg.language,
         globalRadiusEnabled: msg.globalRadiusEnabled,
         globalRadiusPx: msg.globalRadiusPx,
+        extensionSlogan: msg.extensionSlogan,
       })
     }
 
@@ -230,6 +337,7 @@ async function dispatchMessage(msg: RuntimeRequest): Promise<unknown> {
         await syncPanelSettingsToPreferences(msg.theme, msg.language, {
           globalRadiusEnabled: msg.globalRadiusEnabled,
           globalRadiusPx: msg.globalRadiusPx,
+          extensionSlogan: msg.extensionSlogan,
         })
       }
       return { ok: true }
@@ -242,16 +350,18 @@ async function dispatchMessage(msg: RuntimeRequest): Promise<unknown> {
 
     case 'DISCONNECT_SESSION': {
       await clearSession()
+      await updatePreferences({ extensionSlogan: '' })
       return { ok: true }
     }
 
     case 'GET_STATE': {
-      const [session, lastPanelOrigin, preferences] = await Promise.all([
+      const [session, lastPanelOrigin, preferences, updateInfo] = await Promise.all([
         getSession(),
         getLastPanelOrigin(),
         getPreferences(),
+        getValidCachedUpdateInfo(),
       ])
-      return { ok: true, session, lastPanelOrigin, preferences }
+      return { ok: true, session, lastPanelOrigin, preferences, updateInfo }
     }
 
     case 'PROBE_OPEN_TABS': {
@@ -273,10 +383,12 @@ async function dispatchMessage(msg: RuntimeRequest): Promise<unknown> {
         origin: msg.origin,
         token: msg.token,
         username: msg.username,
+        role: msg.role,
         theme: msg.theme,
         language: msg.language,
         globalRadiusEnabled: msg.globalRadiusEnabled,
         globalRadiusPx: msg.globalRadiusPx,
+        extensionSlogan: msg.extensionSlogan,
       })
       if (!paired.connected || !paired.session) {
         throw new PanelApiError('auth', paired.reason || 'Failed to verify panel session')
@@ -316,6 +428,57 @@ async function dispatchMessage(msg: RuntimeRequest): Promise<unknown> {
       return { ok: false }
     }
 
+    case 'CHECK_EXTENSION_UPDATE': {
+      try {
+        const updateInfo = await checkExtensionUpdate(Boolean(msg.force))
+        return { ok: true, updateInfo }
+      }
+      catch (err) {
+        throw new PanelApiError('network', err instanceof Error ? err.message : 'Update check failed')
+      }
+    }
+
+    case 'OPEN_EXTENSION_DOWNLOAD': {
+      const target = (msg.url || '').trim()
+      if (target && isTrustedExtensionDownloadUrl(target)) {
+        await chrome.tabs.create({ url: target })
+        return { ok: true }
+      }
+      return { ok: false }
+    }
+
+    case 'OPEN_BROWSER_SETTINGS': {
+      const target = (msg.url || '').trim()
+      const fallback = (msg.fallbackUrl || '').trim()
+      if (target && isAllowedBrowserSettingsUrl(target)) {
+        try {
+          await chrome.tabs.create({ url: target })
+          return { ok: true }
+        }
+        catch {
+          if (fallback && fallback !== target && isAllowedBrowserSettingsUrl(fallback)) {
+            try {
+              await chrome.tabs.create({ url: fallback })
+              return { ok: true }
+            }
+            catch {
+              return { ok: false }
+            }
+          }
+        }
+      }
+      else if (fallback && isAllowedBrowserSettingsUrl(fallback)) {
+        try {
+          await chrome.tabs.create({ url: fallback })
+          return { ok: true }
+        }
+        catch {
+          return { ok: false }
+        }
+      }
+      return { ok: false }
+    }
+
     case 'FETCH_GROUPS': {
       const groups = await getGroupsWithCache(msg.groupType, Boolean(msg.forceRefresh))
       return { ok: true, groups }
@@ -326,12 +489,13 @@ async function dispatchMessage(msg: RuntimeRequest): Promise<unknown> {
       if (!session)
         return { ok: false }
       try {
-        const [, radius] = await Promise.all([
-          syncPanelSettingsFromOpenTab(session.origin),
+        await syncPanelSettingsFromOpenTab(session.origin, session.token)
+        const [radius, refreshedSession] = await Promise.all([
           syncPanelRadiusFromServer(session),
+          syncPanelUserProfileFromServer(session),
         ])
         const preferences = await getPreferences()
-        return { ok: true, radius, preferences }
+        return { ok: true, radius, preferences, session: refreshedSession }
       }
       catch (err) {
         if (err instanceof PanelApiError && err.kind === 'auth')
@@ -413,6 +577,8 @@ async function dispatchMessage(msg: RuntimeRequest): Promise<unknown> {
       const lang = resolveLang(prefs.lang)
 
       try {
+        const targetType: GroupType = msg.payload.targetType === 'webpage' ? 'webpage' : 'website'
+        const dedupMode: SyncDedupMode = msg.payload.dedupMode === 'url' ? 'url' : 'domain'
         const allItems = msg.payload.folders.flatMap(f => f.items)
         const { iconsByUrl, uploadedCount, textFallbackCount } = await resolveBatchIconsForSync(
           session,
@@ -425,7 +591,7 @@ async function dispatchMessage(msg: RuntimeRequest): Promise<unknown> {
           .map(f => ({
             title: f.title,
             icon: 'lucide:folder',
-            groupType: 'website' as const,
+            groupType: targetType,
             isPrivate: false,
             items: f.items.map(it => ({
               title: it.title,
@@ -435,9 +601,9 @@ async function dispatchMessage(msg: RuntimeRequest): Promise<unknown> {
             })),
           }))
 
-        const stats = await importAppendGroups(session, importGroups, lang)
+        const stats = await importAppendGroups(session, importGroups, lang, dedupMode)
         await updatePreferences({ lastBookmarkSource: msg.payload.sourceKey })
-        void getGroupsWithCache('website', true).catch(() => {})
+        void getGroupsWithCache(targetType, true).catch(() => {})
         if (stats.items > 0) {
           void notifyPanelTabsDataUpdated(session.origin, {
             action: 'sync_bookmarks',

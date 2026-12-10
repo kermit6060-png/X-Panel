@@ -3,17 +3,20 @@ import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 
 const IGNORED_TAGS = new Set(['HTML', 'HEAD', 'BODY', 'IFRAME', 'LINK', 'STYLE', 'SCRIPT', 'META', 'TITLE'])
 const TOOLTIP_ID = 'sp-global-tooltip'
-const SHOW_DELAY_COLD = 300
-const SHOW_DELAY_WARM = 60
+const SHOW_DELAY_COLD = 500
+const SHOW_DELAY_WARM = 500
 const FOCUS_SHOW_DELAY = 80
 const HIDE_DELAY_MS = 110
 const WARM_WINDOW_MS = 280
 const VIEWPORT_PADDING = 12
 const OFFSET_GAP = 8
+const CURSOR_OFFSET_X = 14
+const CURSOR_OFFSET_Y = 18
+const CURSOR_FLIP_OFFSET_Y = 12
 
 const visible = ref(false)
 const tipText = ref('')
-const placement = ref<'top' | 'bottom'>('top')
+const placement = ref<'top' | 'bottom'>('bottom')
 const posX = ref(0)
 const posY = ref(0)
 const tipRef = ref<HTMLElement | null>(null)
@@ -23,7 +26,10 @@ let describedEl: Element | null = null
 let triggerSource: 'pointer' | 'focus' | null = null
 let showTimer: ReturnType<typeof setTimeout> | null = null
 let hideTimer: ReturnType<typeof setTimeout> | null = null
-let pointerInsideTooltip = false
+let moveRafId: number | null = null
+let hasPointerCoords = false
+let lastPointerX = 0
+let lastPointerY = 0
 let lastHiddenAt = 0
 let observer: MutationObserver | null = null
 
@@ -38,6 +44,13 @@ function clearHideTimer() {
   if (hideTimer !== null) {
     clearTimeout(hideTimer)
     hideTimer = null
+  }
+}
+
+function clearMoveRaf() {
+  if (moveRafId !== null) {
+    window.cancelAnimationFrame(moveRafId)
+    moveRafId = null
   }
 }
 
@@ -139,24 +152,49 @@ function updatePosition(target: Element): boolean {
     return false
   }
 
+  const tipWidth = tipEl.offsetWidth
+  const tipHeight = tipEl.offsetHeight
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+
+  if (triggerSource === 'pointer' && hasPointerCoords) {
+    let left = lastPointerX + CURSOR_OFFSET_X
+    if (left + tipWidth > vw - VIEWPORT_PADDING)
+      left = lastPointerX - tipWidth - CURSOR_OFFSET_X
+    left = Math.max(VIEWPORT_PADDING, Math.min(vw - tipWidth - VIEWPORT_PADDING, left))
+
+    let nextPlacement: 'top' | 'bottom' = 'bottom'
+    let top = lastPointerY + CURSOR_OFFSET_Y
+    if (top + tipHeight > vh - VIEWPORT_PADDING) {
+      const flippedTop = lastPointerY - tipHeight - CURSOR_FLIP_OFFSET_Y
+      if (flippedTop >= VIEWPORT_PADDING) {
+        nextPlacement = 'top'
+        top = flippedTop
+      }
+      else {
+        top = Math.max(VIEWPORT_PADDING, vh - tipHeight - VIEWPORT_PADDING)
+      }
+    }
+
+    placement.value = nextPlacement
+    posX.value = Math.round(left)
+    posY.value = Math.round(top)
+    return true
+  }
+
   const rect = target.getBoundingClientRect()
   if (rect.width === 0 && rect.height === 0) {
     hideTooltip(false)
     return false
   }
 
-  const tipWidth = tipEl.offsetWidth
-  const tipHeight = tipEl.offsetHeight
-  const vw = window.innerWidth
-  const vh = window.innerHeight
-
-  let nextPlacement: 'top' | 'bottom' = 'top'
-  let top = rect.top - tipHeight - OFFSET_GAP
-  if (top < VIEWPORT_PADDING) {
-    nextPlacement = 'bottom'
-    top = rect.bottom + OFFSET_GAP
+  let nextPlacement: 'top' | 'bottom' = 'bottom'
+  let top = rect.bottom + OFFSET_GAP
+  if (top + tipHeight > vh - VIEWPORT_PADDING) {
+    nextPlacement = 'top'
+    top = rect.top - tipHeight - OFFSET_GAP
   }
-  if (top + tipHeight > vh - VIEWPORT_PADDING)
+  if (top < VIEWPORT_PADDING)
     top = Math.max(VIEWPORT_PADDING, vh - tipHeight - VIEWPORT_PADDING)
 
   let left = rect.left + rect.width / 2 - tipWidth / 2
@@ -171,7 +209,7 @@ function updatePosition(target: Element): boolean {
 function hideTooltip(recordTime = true) {
   clearShowTimer()
   clearHideTimer()
-  pointerInsideTooltip = false
+  clearMoveRaf()
   if (visible.value && recordTime)
     lastHiddenAt = Date.now()
   visible.value = false
@@ -185,24 +223,36 @@ function scheduleHide() {
   clearHideTimer()
   hideTimer = setTimeout(() => {
     hideTimer = null
-    if (!pointerInsideTooltip)
-      hideTooltip()
+    hideTooltip()
   }, HIDE_DELAY_MS)
+}
+
+function isBlockedByGlobalState(target?: Element | null): boolean {
+  if (document.body.classList.contains('sp-is-sorting'))
+    return true
+  if (document.body.classList.contains('sp-desc-editing'))
+    return !target?.closest('.sp-menu-desc-action-btn.is-save:not(.is-disabled)')
+  return false
 }
 
 function scheduleShow(target: Element, text: string, source: 'pointer' | 'focus', customDelay?: number) {
   clearShowTimer()
   clearHideTimer()
+  const isWarm = visible.value || (Date.now() - lastHiddenAt) <= WARM_WINDOW_MS
+  if (visible.value && activeEl !== target) {
+    clearMoveRaf()
+    visible.value = false
+    detachDescribedBy()
+  }
   activeEl = target
   triggerSource = source
-  const isWarm = visible.value || (Date.now() - lastHiddenAt) <= WARM_WINDOW_MS
   const delay = customDelay ?? (isWarm ? SHOW_DELAY_WARM : SHOW_DELAY_COLD)
 
   showTimer = setTimeout(() => {
     showTimer = null
     if (activeEl !== target || !target.isConnected)
       return
-    if (document.body.classList.contains('sp-is-sorting'))
+    if (isBlockedByGlobalState(target))
       return
     tipText.value = text
     attachDescribedBy(target, text)
@@ -218,22 +268,20 @@ function scheduleShow(target: Element, text: string, source: 'pointer' | 'focus'
 function handlePointerOver(e: PointerEvent) {
   if (e.pointerType === 'touch')
     return
-  if (document.body.classList.contains('sp-is-sorting')) {
-    hideTooltip(false)
-    return
-  }
+  lastPointerX = e.clientX
+  lastPointerY = e.clientY
+  hasPointerCoords = true
   const target = e.target
   if (!(target instanceof Element))
     return
-  if (tipRef.value && tipRef.value.contains(target)) {
-    clearHideTimer()
-    pointerInsideTooltip = true
+  if (isBlockedByGlobalState(target)) {
+    hideTooltip(false)
     return
   }
 
   const tipEl = absorbAncestorTitles(target)
   if (!tipEl) {
-    if (activeEl && triggerSource === 'pointer' && !pointerInsideTooltip)
+    if (activeEl && triggerSource === 'pointer')
       scheduleHide()
     return
   }
@@ -248,40 +296,42 @@ function handlePointerOver(e: PointerEvent) {
   scheduleShow(tipEl, text, 'pointer')
 }
 
+function handlePointerMove(e: PointerEvent) {
+  if (e.pointerType === 'touch')
+    return
+  lastPointerX = e.clientX
+  lastPointerY = e.clientY
+  hasPointerCoords = true
+  if (document.body.classList.contains('sp-desc-editing') && !activeEl?.closest('.sp-menu-desc-action-btn.is-save:not(.is-disabled)')) {
+    if (visible.value || activeEl)
+      hideTooltip(false)
+    return
+  }
+  if (!activeEl || triggerSource !== 'pointer' || !visible.value)
+    return
+  if (moveRafId !== null)
+    return
+  moveRafId = window.requestAnimationFrame(() => {
+    moveRafId = null
+    if (activeEl && triggerSource === 'pointer' && visible.value)
+      updatePosition(activeEl)
+  })
+}
+
 function handlePointerOut(e: PointerEvent) {
   if (!activeEl || triggerSource !== 'pointer')
     return
   const related = e.relatedTarget
-  if (related instanceof Node) {
-    if (activeEl.contains(related))
-      return
-    if (tipRef.value && tipRef.value.contains(related)) {
-      pointerInsideTooltip = true
-      clearHideTimer()
-      return
-    }
-  }
-  scheduleHide()
-}
-
-function handleTooltipPointerEnter() {
-  pointerInsideTooltip = true
-  clearHideTimer()
-}
-
-function handleTooltipPointerLeave(e: PointerEvent) {
-  pointerInsideTooltip = false
-  const related = e.relatedTarget
-  if (related instanceof Node && activeEl && activeEl.contains(related))
+  if (related instanceof Node && activeEl.contains(related))
     return
   scheduleHide()
 }
 
 function handleFocusIn(e: FocusEvent) {
-  if (document.body.classList.contains('sp-is-sorting'))
-    return
   const target = e.target
   if (!(target instanceof Element))
+    return
+  if (isBlockedByGlobalState(target))
     return
   // 仅当元素由键盘等方式清晰聚焦（:focus-visible）时显示视觉提示，避免鼠标点击弹窗自动聚焦时弹出多余提示
   let isFocusVisible = true
@@ -342,7 +392,22 @@ onMounted(() => {
   observer = new MutationObserver((mutations) => {
     for (const m of mutations) {
       if (m.type === 'attributes' && m.target instanceof Element) {
-        absorbElementTitle(m.target)
+        if (m.attributeName === 'title') {
+          absorbElementTitle(m.target)
+        }
+        else if (m.attributeName === 'data-sp-tip' && m.target === activeEl) {
+          const nextTip = (m.target.getAttribute('data-sp-tip') || '').trim()
+          if (!nextTip || isTooltipSuppressed(m.target)) {
+            hideTooltip(false)
+          }
+          else if (visible.value) {
+            tipText.value = nextTip
+            nextTick(() => {
+              if (activeEl === m.target && visible.value)
+                updatePosition(m.target as Element)
+            })
+          }
+        }
       }
       else if (m.type === 'childList') {
         m.addedNodes.forEach((node) => {
@@ -359,10 +424,11 @@ onMounted(() => {
     subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: ['title'],
+    attributeFilter: ['title', 'data-sp-tip'],
   })
 
   document.addEventListener('pointerover', handlePointerOver, true)
+  document.addEventListener('pointermove', handlePointerMove, { capture: true, passive: true })
   document.addEventListener('pointerout', handlePointerOut, true)
   document.addEventListener('pointerdown', handlePointerDown, true)
   document.addEventListener('focusin', handleFocusIn, true)
@@ -377,6 +443,7 @@ onBeforeUnmount(() => {
   observer?.disconnect()
   observer = null
   document.removeEventListener('pointerover', handlePointerOver, true)
+  document.removeEventListener('pointermove', handlePointerMove, true)
   document.removeEventListener('pointerout', handlePointerOut, true)
   document.removeEventListener('pointerdown', handlePointerDown, true)
   document.removeEventListener('focusin', handleFocusIn, true)
@@ -393,65 +460,59 @@ onBeforeUnmount(() => {
       :id="TOOLTIP_ID"
       ref="tipRef"
       role="tooltip"
-      class="sp-global-tooltip"
+      class="sp-global-tooltip sp-global-tooltip-inner"
       :class="[
         visible ? 'is-visible' : '',
         placement === 'bottom' ? 'is-bottom' : 'is-top',
       ]"
       :style="{
-        transform: `translate3d(${posX}px, ${posY}px, 0)`,
+        left: `${posX}px`,
+        top: `${posY}px`,
       }"
       :aria-hidden="!visible"
-      @pointerenter="handleTooltipPointerEnter"
-      @pointerleave="handleTooltipPointerLeave"
     >
-      <div class="sp-global-tooltip-inner">
-        {{ tipText }}
-      </div>
+      {{ tipText }}
     </div>
   </Teleport>
 </template>
 
 <style scoped>
+/* 单层直接挂载在 body 下，避免父容器 opacity / will-change 建立 Backdrop Root 导致 backdrop-filter 失效 */
 .sp-global-tooltip {
   position: fixed;
-  top: 0;
-  left: 0;
   z-index: 9999;
   pointer-events: none;
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 130ms var(--sp-ease), visibility 130ms var(--sp-ease);
-}
-
-.sp-global-tooltip.is-visible {
-  pointer-events: auto;
-  opacity: 1;
-  visibility: visible;
-}
-
-.sp-global-tooltip-inner {
   max-width: 280px;
   padding: 6px 11px;
   border-radius: var(--sp-ui-radius-sm);
   border: 1px solid var(--sp-tooltip-border);
   background-color: var(--sp-tooltip-bg);
   color: var(--sp-tooltip-ink);
-  backdrop-filter: blur(14px);
+  backdrop-filter: var(--sp-floating-blur);
+  -webkit-backdrop-filter: var(--sp-floating-blur);
   box-shadow: var(--sp-shadow-md);
   font-size: 12px;
   font-weight: 500;
   line-height: 1.45;
+  white-space: pre-line;
   word-break: break-word;
+  box-sizing: border-box;
+  opacity: 0;
+  visibility: hidden;
   transform: translateY(4px) scale(0.97);
-  transition: transform 140ms var(--sp-ease);
+  transition: opacity 130ms var(--sp-ease),
+              visibility 130ms var(--sp-ease),
+              transform 140ms var(--sp-ease),
+              background-color var(--sp-dur-fast) var(--sp-ease);
 }
 
-.sp-global-tooltip.is-bottom .sp-global-tooltip-inner {
+.sp-global-tooltip.is-bottom {
   transform: translateY(-4px) scale(0.97);
 }
 
-.sp-global-tooltip.is-visible .sp-global-tooltip-inner {
+.sp-global-tooltip.is-visible {
+  opacity: 1;
+  visibility: visible;
   transform: translateY(0) scale(1);
 }
 </style>

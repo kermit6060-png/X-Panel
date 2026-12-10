@@ -64,6 +64,17 @@ export function getItemExtraUrls(item?: Panel.ItemInfo | null): string[] {
   return extraUrls
 }
 
+export function itemHasLinkSlot(item: Panel.ItemInfo | null | undefined, slot: number): boolean {
+  if (!item)
+    return false
+  const safeSlot = (Number.isInteger(slot) && slot > 0) ? slot : 0
+  const hasMain = Boolean((item.url || '').trim())
+  const extraUrls = getItemExtraUrls(item)
+  if (safeSlot === 0)
+    return hasMain || extraUrls.length > 0
+  return extraUrls.length >= safeSlot
+}
+
 export function computeGroupsMaxLinkCount(groupList: Panel.ItemIconGroup[]): number {
   let maxCount = 1
   for (const g of groupList) {

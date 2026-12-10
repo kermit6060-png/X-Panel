@@ -3,18 +3,27 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type {
   ActiveTabSnapshot,
   BookmarkSourceKey,
-  DetectedPanelTab,
   ExtensionPreferences,
+  ExtensionUpdateInfo,
   GroupType,
   PanelGroupWithItems,
   PanelSession,
+  SyncDedupMode,
   SyncImportResult,
 } from '@/shared/types'
 import { resolveLang, translate } from '@/shared/i18n'
 import { applyGlobalRadiusCssVars } from '@/shared/radius'
-import { DEFAULT_PREFERENCES, updatePreferences } from '@/shared/storage'
+import {
+  detectPendingDiskVersion,
+  POPUP_LIFECYCLE_PORT,
+  readBuildVersion,
+  type PopupLifecycleMessage,
+} from '@/shared/reloadGuard'
+import { clearUpdateCache, DEFAULT_PREFERENCES, updatePreferences } from '@/shared/storage'
+import { formatVersionLabel, isDedicatedExtensionTag, normalizeVersion } from '@/shared/update'
 import { isSupportedPageUrl } from '@/shared/url'
 import HeaderBar from './components/HeaderBar.vue'
+import PendingReloadBanner from './components/PendingReloadBanner.vue'
 import QuickAddView from './components/QuickAddView.vue'
 import SyncBookmarksView from './components/SyncBookmarksView.vue'
 import AwaitConnectView from './components/AwaitConnectView.vue'
@@ -48,6 +57,41 @@ const submitErrorText = ref('')
 const syncing = ref(false)
 const syncResult = ref<SyncImportResult | null>(null)
 const syncError = ref('')
+
+const extensionVersion = ref(readInstalledVersion())
+const pendingDiskVersion = ref(detectPendingDiskVersion(extensionVersion.value, readBuildVersion()))
+const pendingDiskVersionLabel = computed(() => formatVersionLabel(pendingDiskVersion.value))
+const updateInfo = ref<ExtensionUpdateInfo | null>(null)
+const effectiveUpdateInfo = computed(() => (pendingDiskVersion.value ? null : updateInfo.value))
+const checkingUpdate = ref(false)
+const updateCheckFeedback = ref<'idle' | 'latest' | 'error'>('idle')
+let updateFeedbackTimer: number | null = null
+let lifecyclePort: chrome.runtime.Port | null = null
+
+function readInstalledVersion(): string {
+  try {
+    return normalizeVersion(chrome.runtime.getManifest?.().version || '')
+  }
+  catch {
+    return ''
+  }
+}
+
+function clearUpdateFeedbackTimer() {
+  if (updateFeedbackTimer !== null) {
+    window.clearTimeout(updateFeedbackTimer)
+    updateFeedbackTimer = null
+  }
+}
+
+function showTemporaryUpdateFeedback(kind: 'latest' | 'error') {
+  clearUpdateFeedbackTimer()
+  updateCheckFeedback.value = kind
+  updateFeedbackTimer = window.setTimeout(() => {
+    updateCheckFeedback.value = 'idle'
+    updateFeedbackTimer = null
+  }, 3500)
+}
 
 const systemDark = ref(
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches,
@@ -176,14 +220,120 @@ async function refreshPanelAppearance() {
     const res = await sendRuntime<{
       ok: boolean
       preferences?: ExtensionPreferences
+      session?: PanelSession
     }>({ type: 'FETCH_PANEL_APPEARANCE' })
-    if (res?.ok && res.preferences) {
-      prefs.value = res.preferences
+    if (res?.ok) {
+      if (res.preferences)
+        prefs.value = res.preferences
+      if (res.session)
+        session.value = res.session
     }
   }
   catch {
     // ignore appearance refresh failure
   }
+}
+
+function sanitizeUpdateInfo(info: ExtensionUpdateInfo | null | undefined): ExtensionUpdateInfo | null {
+  if (!info || !isDedicatedExtensionTag(info.tagName))
+    return null
+  if (normalizeVersion(info.currentVersion) !== extensionVersion.value)
+    return null
+  return info
+}
+
+async function checkForExtensionUpdate(force = false) {
+  if (checkingUpdate.value)
+    return
+  checkingUpdate.value = true
+  if (force) {
+    clearUpdateFeedbackTimer()
+    updateCheckFeedback.value = 'idle'
+  }
+  try {
+    const res = await sendRuntime<{
+      ok: boolean
+      updateInfo?: ExtensionUpdateInfo
+    }>({
+      type: 'CHECK_EXTENSION_UPDATE',
+      force,
+    })
+    const safeUpdate = res?.ok ? sanitizeUpdateInfo(res.updateInfo) : null
+    if (safeUpdate) {
+      updateInfo.value = safeUpdate
+      if (force && !safeUpdate.hasUpdate) {
+        showTemporaryUpdateFeedback('latest')
+      }
+    }
+    else if (force) {
+      showTemporaryUpdateFeedback('error')
+    }
+  }
+  catch {
+    if (force)
+      showTemporaryUpdateFeedback('error')
+  }
+  finally {
+    checkingUpdate.value = false
+  }
+}
+
+async function handleDownloadUpdate() {
+  const url = updateInfo.value?.downloadUrl?.trim()
+  if (!url)
+    return
+  await sendRuntime({
+    type: 'OPEN_EXTENSION_DOWNLOAD',
+    url,
+  })
+}
+
+async function handleOpenBrowserSettings(payload: { url: string; fallbackUrl?: string }) {
+  await sendRuntime({
+    type: 'OPEN_BROWSER_SETTINGS',
+    url: payload.url,
+    fallbackUrl: payload.fallbackUrl,
+  })
+}
+
+function armBackgroundReloadOnClose(targetVersion: string) {
+  if (!targetVersion || lifecyclePort)
+    return
+  try {
+    const port = chrome.runtime.connect({ name: POPUP_LIFECYCLE_PORT })
+    lifecyclePort = port
+    const msg: PopupLifecycleMessage = {
+      type: 'ARM_RELOAD_ON_CLOSE',
+      targetVersion,
+    }
+    port.postMessage(msg)
+    port.onDisconnect.addListener(() => {
+      if (lifecyclePort === port)
+        lifecyclePort = null
+    })
+  }
+  catch {
+    lifecyclePort = null
+  }
+}
+
+async function handleReloadExtension() {
+  if (lifecyclePort) {
+    try {
+      const msg: PopupLifecycleMessage = { type: 'CANCEL_ARMED_RELOAD' }
+      lifecyclePort.postMessage(msg)
+    }
+    catch {
+      // ignore port closed
+    }
+  }
+  try {
+    await clearUpdateCache()
+  }
+  catch {
+    // 忽略缓存清理失败，继续重载扩展
+  }
+  chrome.runtime.reload()
 }
 
 async function probeForPanel() {
@@ -222,12 +372,17 @@ async function bootstrap() {
     session: PanelSession | null
     lastPanelOrigin: string
     preferences: ExtensionPreferences
+    updateInfo?: ExtensionUpdateInfo | null
   }>({ type: 'GET_STATE' })
 
   if (state?.preferences)
     prefs.value = state.preferences
+  updateInfo.value = sanitizeUpdateInfo(state?.updateInfo)
   lastPanelOrigin.value = state?.lastPanelOrigin || ''
   session.value = state?.session || null
+
+  // 打开弹窗时后台静默自动检查插件新版本（不阻塞主界面加载）
+  void checkForExtensionUpdate(false)
 
   if (!session.value) {
     await probeForPanel()
@@ -330,7 +485,10 @@ async function handleOpenSync() {
   syncResult.value = null
   syncError.value = ''
   viewMode.value = 'sync'
-  await loadGroups('website', true)
+  await Promise.all([
+    loadGroups('website', true),
+    loadGroups('webpage', true),
+  ])
 }
 
 async function handleSourceChange(source: BookmarkSourceKey) {
@@ -338,6 +496,8 @@ async function handleSourceChange(source: BookmarkSourceKey) {
 }
 
 async function handleExecuteSync(payload: {
+  targetType: GroupType
+  dedupMode: SyncDedupMode
   sourceKey: BookmarkSourceKey
   folders: Array<{ title: string; items: Array<{ title: string; url: string }> }>
 }) {
@@ -366,7 +526,7 @@ async function handleExecuteSync(payload: {
       return
     }
     syncResult.value = res.result || null
-    void loadGroups('website', true)
+    void loadGroups(payload.targetType, true)
   }
   finally {
     syncing.value = false
@@ -390,11 +550,13 @@ async function handleDisconnect() {
     viewMode.value = 'quick-add'
 }
 
-async function handleScanOpenPanels(): Promise<DetectedPanelTab[]> {
-  const res = await sendRuntime<{ ok: boolean; candidates?: DetectedPanelTab[] }>({
-    type: 'LIST_OPEN_PANEL_TABS',
-  })
-  return res?.ok && Array.isArray(res.candidates) ? res.candidates : []
+async function handleUpdateNewTab(payload: { newTabEnabled?: boolean; newTabUrl?: string }) {
+  const patch: Partial<ExtensionPreferences> = {}
+  if (typeof payload.newTabEnabled === 'boolean')
+    patch.newTabEnabled = payload.newTabEnabled
+  if (typeof payload.newTabUrl === 'string')
+    patch.newTabUrl = payload.newTabUrl
+  prefs.value = await updatePreferences(patch)
 }
 
 async function applyConnectedSession(nextSession: PanelSession, nextPrefs?: ExtensionPreferences, nextOrigin?: string) {
@@ -415,30 +577,6 @@ async function applyConnectedSession(nextSession: PanelSession, nextPrefs?: Exte
     refreshPanelAppearance(),
   ])
   groupsReady.value = true
-}
-
-async function handleSwitchDetectedPanel(candidate: DetectedPanelTab): Promise<{ ok: boolean; error?: string }> {
-  const res = await sendRuntime<{
-    ok: boolean
-    session?: PanelSession
-    lastPanelOrigin?: string
-    preferences?: ExtensionPreferences
-    error?: string
-  }>({
-    type: 'SWITCH_TO_DETECTED_PANEL',
-    origin: candidate.origin,
-    token: candidate.token,
-    username: candidate.username,
-    theme: candidate.theme,
-    language: candidate.language,
-    globalRadiusEnabled: candidate.globalRadiusEnabled,
-    globalRadiusPx: candidate.globalRadiusPx,
-  })
-  if (!res?.ok || !res.session) {
-    return { ok: false, error: res?.error }
-  }
-  await applyConnectedSession(res.session, res.preferences, res.lastPanelOrigin)
-  return { ok: true }
 }
 
 async function handleConnectManualPanel(payload: {
@@ -488,19 +626,33 @@ const onStorageChanged = (changes: { [key: string]: chrome.storage.StorageChange
       ...(changes.ange_panel_preferences.newValue as Partial<ExtensionPreferences>),
     }
   }
+  if (changes.ange_panel_update_cache) {
+    const nextUpdate = changes.ange_panel_update_cache.newValue as ExtensionUpdateInfo | undefined
+    updateInfo.value = sanitizeUpdateInfo(nextUpdate)
+  }
   if (changes.ange_panel_session) {
+    const prev = (changes.ange_panel_session.oldValue as PanelSession | undefined) || null
     const next = (changes.ange_panel_session.newValue as PanelSession | undefined) || null
     session.value = next
     if (next) {
       lastPanelOrigin.value = next.origin
-      groupsReady.value = false
-      void Promise.all([
-        loadGroups('website', true),
-        loadGroups('webpage', true),
-        refreshPanelAppearance(),
-      ]).finally(() => {
-        groupsReady.value = true
-      })
+      // 仅在同一会话内补齐昵称或角色元数据时，无需重复刷新分组与外观，避免触发循环
+      const isSameIdentity = Boolean(
+        prev
+        && prev.origin === next.origin
+        && prev.token === next.token
+        && prev.userId === next.userId,
+      )
+      if (!isSameIdentity) {
+        groupsReady.value = false
+        void Promise.all([
+          loadGroups('website', true),
+          loadGroups('webpage', true),
+          refreshPanelAppearance(),
+        ]).finally(() => {
+          groupsReady.value = true
+        })
+      }
     }
     else {
       groupsReady.value = false
@@ -511,10 +663,14 @@ const onStorageChanged = (changes: { [key: string]: chrome.storage.StorageChange
 onMounted(() => {
   mq?.addEventListener('change', onMediaChange)
   chrome.storage.onChanged.addListener(onStorageChanged)
+  if (pendingDiskVersion.value) {
+    armBackgroundReloadOnClose(pendingDiskVersion.value)
+  }
   void bootstrap()
 })
 
 onBeforeUnmount(() => {
+  clearUpdateFeedbackTimer()
   mq?.removeEventListener('change', onMediaChange)
   chrome.storage.onChanged.removeListener(onStorageChanged)
 })
@@ -526,14 +682,24 @@ onBeforeUnmount(() => {
     <SettingsView
       v-if="viewMode === 'settings'"
       :lang="resolvedLang"
+      :extension-version="extensionVersion"
+      :pending-reload-version="pendingDiskVersionLabel"
+      :update-info="effectiveUpdateInfo"
+      :checking-update="checkingUpdate"
+      :update-feedback="updateCheckFeedback"
       :session="session"
       :last-panel-origin="lastPanelOrigin"
-      :scan-tabs="handleScanOpenPanels"
-      :switch-detected="handleSwitchDetectedPanel"
+      :new-tab-enabled="prefs.newTabEnabled"
+      :new-tab-url="prefs.newTabUrl"
       :connect-manual="handleConnectManualPanel"
       @back="viewMode = 'quick-add'"
       @open-panel="handleOpenPanel"
       @disconnect="handleDisconnect"
+      @check-update="checkForExtensionUpdate(true)"
+      @download-update="handleDownloadUpdate"
+      @reload-extension="handleReloadExtension"
+      @open-browser-settings="handleOpenBrowserSettings"
+      @update-new-tab="handleUpdateNewTab"
     />
 
     <!-- 未连接等待自动配对态 -->
@@ -542,7 +708,13 @@ onBeforeUnmount(() => {
         :session="null"
         :effective-dark="effectiveDark"
         :lang="resolvedLang"
+        :update-info="effectiveUpdateInfo"
         @open-settings="viewMode = 'settings'"
+      />
+      <PendingReloadBanner
+        :lang="resolvedLang"
+        :version-label="pendingDiskVersionLabel"
+        @reload="handleReloadExtension"
       />
       <AwaitConnectView
         :lang="resolvedLang"
@@ -557,8 +729,10 @@ onBeforeUnmount(() => {
     <SyncBookmarksView
       v-else-if="viewMode === 'sync'"
       :lang="resolvedLang"
+      :pending-reload-version="pendingDiskVersionLabel"
       :initial-source="prefs.lastBookmarkSource"
       :website-groups="websiteGroups"
+      :webpage-groups="webpageGroups"
       :syncing="syncing"
       :sync-result="syncResult"
       :sync-error="syncError"
@@ -566,6 +740,7 @@ onBeforeUnmount(() => {
       @open-panel="handleOpenPanel"
       @change-source="handleSourceChange"
       @execute-sync="handleExecuteSync"
+      @reload-extension="handleReloadExtension"
     />
 
     <!-- 已连接：快捷添加主界面 -->
@@ -574,10 +749,17 @@ onBeforeUnmount(() => {
         :session="session"
         :effective-dark="effectiveDark"
         :lang="resolvedLang"
+        :custom-slogan="prefs.extensionSlogan"
+        :update-info="effectiveUpdateInfo"
         @open-sync="handleOpenSync"
         @open-settings="viewMode = 'settings'"
         @open-panel="handleOpenPanel"
         @disconnect="handleDisconnect"
+      />
+      <PendingReloadBanner
+        :lang="resolvedLang"
+        :version-label="pendingDiskVersionLabel"
+        @reload="handleReloadExtension"
       />
       <QuickAddView
         :tab="activeTab"
