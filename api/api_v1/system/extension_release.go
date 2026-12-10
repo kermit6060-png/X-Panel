@@ -19,7 +19,7 @@ import (
 
 const (
 	defaultExtensionReleasesAPIURL = "https://api.github.com/repos/" + defaultUpdateRepo + "/releases?per_page=50"
-	defaultExtensionDownloadURL    = "https://github.com/" + defaultUpdateRepo + "/releases/latest/download/x-panel-extension.zip"
+	defaultExtensionDownloadURL    = "https://github.com/" + defaultUpdateRepo + "/releases/latest/download/ange-panel-extension.zip"
 	defaultExtensionReleasesPage   = "https://github.com/" + defaultUpdateRepo + "/releases"
 	extensionReleaseCacheTTL       = 3 * time.Minute
 	maxExtensionReleasesJSONBytes  = 2 * 1024 * 1024
@@ -49,7 +49,7 @@ var (
 
 func fallbackExtensionReleaseInfo() ExtensionReleaseInfo {
 	return ExtensionReleaseInfo{
-		AssetName:   "x-panel-extension.zip",
+		AssetName:   "ange-panel-extension.zip",
 		DownloadUrl: defaultExtensionDownloadURL,
 		ReleaseUrl:  defaultExtensionReleasesPage,
 		Source:      "fallback",
@@ -67,7 +67,7 @@ func isTrustedGitHubExtensionURL(raw string) bool {
 
 func isExtensionZipAssetName(name string) bool {
 	lower := strings.ToLower(strings.TrimSpace(name))
-	return strings.HasPrefix(lower, "x-panel-extension") && strings.HasSuffix(lower, ".zip")
+	return strings.HasPrefix(lower, "ange-panel-extension") && strings.HasSuffix(lower, ".zip")
 }
 
 func extractExtensionVersionLabel(tagName, assetName string) string {
@@ -79,11 +79,11 @@ func extractExtensionVersionLabel(tagName, assetName string) string {
 		}
 	}
 	lowerAsset := strings.ToLower(strings.TrimSpace(assetName))
-	if strings.HasPrefix(lowerAsset, "x-panel-extension-v") && strings.HasSuffix(lowerAsset, ".zip") {
-		return strings.TrimSuffix(assetName[len("x-panel-extension-v"):], ".zip")
+	if strings.HasPrefix(lowerAsset, "ange-panel-extension-v") && strings.HasSuffix(lowerAsset, ".zip") {
+		return strings.TrimSuffix(assetName[len("ange-panel-extension-v"):], ".zip")
 	}
-	if strings.HasPrefix(lowerAsset, "x-panel-extension_") && strings.HasSuffix(lowerAsset, ".zip") {
-		return strings.TrimSuffix(assetName[len("x-panel-extension_"):], ".zip")
+	if strings.HasPrefix(lowerAsset, "ange-panel-extension_") && strings.HasSuffix(lowerAsset, ".zip") {
+		return strings.TrimSuffix(assetName[len("ange-panel-extension_"):], ".zip")
 	}
 	return normalizeVersionString(tag)
 }
@@ -135,8 +135,8 @@ func pickLatestExtensionRelease(releases []githubReleasePayload) (ExtensionRelea
 			if !isTrustedGitHubExtensionURL(asset.BrowserDownloadURL) {
 				continue
 			}
-			// 优先选择标准固定文件名 x-panel-extension.zip
-			if strings.EqualFold(strings.TrimSpace(asset.Name), "x-panel-extension.zip") {
+			// 优先选择标准固定文件名 ange-panel-extension.zip
+			if strings.EqualFold(strings.TrimSpace(asset.Name), "ange-panel-extension.zip") {
 				chosen = asset
 				break
 			}

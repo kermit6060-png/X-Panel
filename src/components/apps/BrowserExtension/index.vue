@@ -19,7 +19,7 @@ type DetectState =
 const BRIDGE_CHANNEL = 'x-panel-extension-bridge'
 const BRIDGE_VERSION = 1
 const GITHUB_RELEASES_URL = 'https://github.com/kermit6060-png/X-Panel/releases'
-const GITHUB_EXTENSION_DOWNLOAD_URL = 'https://github.com/kermit6060-png/X-Panel/releases/latest/download/x-panel-extension.zip'
+const GITHUB_EXTENSION_DOWNLOAD_URL = 'https://github.com/kermit6060-png/X-Panel/releases/latest/download/ange-panel-extension.zip'
 
 const ms = useMessage()
 const authStore = useAuthStore()
@@ -90,7 +90,7 @@ const latestReleaseUrl = computed(() =>
 )
 
 const latestAssetName = computed(() =>
-  extensionRelease.value?.assetName?.trim() || 'x-panel-extension.zip',
+  extensionRelease.value?.assetName?.trim() || 'ange-panel-extension.zip',
 )
 
 const latestReleaseBadge = computed(() => {
@@ -251,6 +251,7 @@ function triggerAutoConnect(silent = false) {
     language: normalizeLangForExt(),
     globalRadiusEnabled: radiusEnabled,
     globalRadiusPx: radiusPx,
+    extensionSlogan: (appStore.extensionSlogan || '').trim(),
   })
 
   pendingConnectTimer = setTimeout(() => {
@@ -311,7 +312,7 @@ function handleBridgeMessage(event: MessageEvent) {
 
     if (msg.ok) {
       detectState.value = 'connected_here'
-      connectedOrigin.value = typeof msg.connectedOrigin === 'string' && msg.connectedOrigin
+      connectedOrigin.value = (typeof msg.connectedOrigin === 'string' && msg.connectedOrigin)
         ? msg.connectedOrigin
         : window.location.origin
       connectedUsername.value = typeof msg.connectedUsername === 'string'
@@ -326,9 +327,8 @@ function handleBridgeMessage(event: MessageEvent) {
     return
   }
 
-  if (msg.type === 'ANGE_EXT_READY' || msg.type === 'ANGE_EXT_CONNECTED') {
+  if (msg.type === 'ANGE_EXT_READY' || msg.type === 'ANGE_EXT_CONNECTED')
     detectExtension(false)
-  }
 }
 
 function loadLatestExtensionRelease(): Promise<void> {
@@ -337,9 +337,8 @@ function loadLatestExtensionRelease(): Promise<void> {
   releaseLoading.value = true
   releaseFetchPromise = getLatestExtensionRelease()
     .then(({ code, data }) => {
-      if (code === 0 && data && data.downloadUrl) {
+      if (code === 0 && data && data.downloadUrl)
         extensionRelease.value = data
-      }
     })
     .catch(() => {
       // 网络异常时保持 GitHub latest 默认兜底直链
@@ -502,51 +501,53 @@ onUnmounted(() => {
         <span class="sp-ext-desc">{{ $t('apps.browserExtension.downloadDesc') }}</span>
       </div>
 
-      <div class="sp-ext-card">
-        <div class="sp-ext-status-main">
-          <div class="sp-ext-icon-box is-accent" aria-hidden="true">
-            <SvgIcon icon="lucide:package" class="text-[19px]" />
+      <div class="sp-ext-card sp-ext-download-card">
+        <div class="sp-ext-icon-box is-accent" aria-hidden="true">
+          <SvgIcon icon="lucide:package" class="text-[19px]" />
+        </div>
+
+        <div class="sp-ext-download-body">
+          <div class="sp-ext-status-title-row">
+            <span class="sp-ext-card-title">{{ $t('apps.browserExtension.downloadCardTitle') }}</span>
+            <span class="sp-ext-browser-pill">
+              <img :src="chromeIcon" class="sp-ext-browser-icon" alt="">
+              <span>Chrome</span>
+            </span>
+            <span class="sp-ext-browser-pill">
+              <img :src="edgeIcon" class="sp-ext-browser-icon" alt="">
+              <span>Edge</span>
+            </span>
+            <span v-if="latestReleaseBadge" class="sp-ext-version-chip tabular-nums">
+              {{ latestReleaseBadge }}
+            </span>
+            <span v-else-if="releaseLoading" class="sp-ext-browser-pill">
+              {{ $t('apps.browserExtension.checkingLatestRelease') }}
+            </span>
+            <span v-if="hasNewerExtensionUpdate" class="sp-ext-update-chip">
+              {{ $t('apps.browserExtension.newVersionAvailable') }}
+            </span>
           </div>
-          <div class="sp-ext-status-meta">
-            <div class="sp-ext-status-title-row">
-              <span class="sp-ext-card-title">{{ $t('apps.browserExtension.downloadCardTitle') }}</span>
-              <span v-if="latestReleaseBadge" class="sp-ext-version-chip tabular-nums">
-                {{ latestReleaseBadge }}
-              </span>
-              <span v-else-if="releaseLoading" class="sp-ext-browser-pill">
-                {{ $t('apps.browserExtension.checkingLatestRelease') }}
-              </span>
-              <span v-if="hasNewerExtensionUpdate" class="sp-ext-update-chip">
-                {{ $t('apps.browserExtension.newVersionAvailable') }}
-              </span>
-              <span class="sp-ext-browser-pill">
-                <img :src="edgeIcon" class="sp-ext-browser-icon" alt="">
-                <span>Edge</span>
-              </span>
-              <span class="sp-ext-browser-pill">
-                <img :src="chromeIcon" class="sp-ext-browser-icon" alt="">
-                <span>Chrome</span>
-              </span>
-            </div>
+
+          <div class="sp-ext-download-bottom">
             <div class="sp-ext-card-desc">
               {{ $t('apps.browserExtension.downloadCardDesc') }}
             </div>
-          </div>
-        </div>
 
-        <div class="sp-ext-actions">
-          <NButton type="primary" size="small" @click="handleDownloadPackage">
-            <template #icon>
-              <SvgIcon icon="lucide:download" />
-            </template>
-            {{ $t('apps.browserExtension.downloadBtn') }}
-          </NButton>
-          <NButton size="small" secondary @click="handleOpenGithubReleases">
-            <template #icon>
-              <SvgIcon icon="lucide:external-link" />
-            </template>
-            {{ $t('apps.browserExtension.downloadGithubBtn') }}
-          </NButton>
+            <div class="sp-ext-actions">
+              <NButton type="primary" size="small" @click="handleDownloadPackage">
+                <template #icon>
+                  <SvgIcon icon="lucide:download" />
+                </template>
+                {{ $t('apps.browserExtension.downloadBtn') }}
+              </NButton>
+              <NButton size="small" secondary @click="handleOpenGithubReleases">
+                <template #icon>
+                  <SvgIcon icon="lucide:external-link" />
+                </template>
+                {{ $t('apps.browserExtension.downloadGithubBtn') }}
+              </NButton>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -661,6 +662,32 @@ onUnmounted(() => {
   flex-wrap: wrap;
 }
 
+.sp-ext-download-card {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+.sp-ext-download-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sp-ext-download-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.sp-ext-download-bottom .sp-ext-card-desc {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
 .sp-ext-status-main {
   display: flex;
   align-items: center;
@@ -744,6 +771,7 @@ onUnmounted(() => {
   color: var(--sp-accent);
   font-size: 11px;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .sp-ext-update-chip {
@@ -753,6 +781,7 @@ onUnmounted(() => {
   color: var(--sp-emerald);
   font-size: 11px;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .sp-ext-browser-pill {
@@ -766,6 +795,7 @@ onUnmounted(() => {
   color: var(--sp-ink-secondary);
   font-size: 11px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .sp-ext-browser-icon {
@@ -787,10 +817,6 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px 16px;
-  border-radius: var(--sp-ui-radius);
-  border: 1px solid var(--sp-border);
-  background-color: var(--sp-subtle);
 }
 
 .sp-ext-guide-head {

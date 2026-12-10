@@ -5,6 +5,7 @@ WORKDIR /build
 
 # 仅复制 Go 后端及 main.go //go:embed 所需的静态资源目录
 COPY ./go.mod ./go.sum ./main.go ./
+COPY ./vendor ./vendor
 COPY ./api ./api
 COPY ./assets ./assets
 COPY ./conf ./conf
@@ -17,8 +18,8 @@ COPY ./models ./models
 COPY ./router ./router
 COPY ./structs ./structs
 
-# 下载 Go 模块后构建（GitHub Actions 构建时有网络）
-RUN CGO_ENABLED=0 go build -trimpath -o xqu-panel \
+# 使用 vendored 依赖，不需要联网下载 Go 模块
+RUN CGO_ENABLED=0 go build -mod=vendor -trimpath -o xqu-panel \
        -ldflags="-s -w -X sun-panel/global.RUNCODE=release -X sun-panel/global.ISDOCKER=docker" \
        ./main.go
 

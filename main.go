@@ -23,18 +23,18 @@ func init() {
 
 func main() {
 	if err := initialize.InitApp(); err != nil {
-		fmt.Fprintf(os.Stderr, "X-Panel initialization error: %v\n", err)
+		fmt.Fprintf(os.Stderr, "AnGe-Panel initialization error: %v\n", err)
 		os.Exit(1)
 	}
 
 	listenAddr, _, _, err := initialize.ResolveEffectiveListenAddr()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "X-Panel listen configuration error: %v\n", err)
+		fmt.Fprintf(os.Stderr, "AnGe-Panel listen configuration error: %v\n", err)
 		os.Exit(1)
 	}
 
 	if err := router.InitRouters(listenAddr); err != nil {
-		fmt.Fprintf(os.Stderr, "X-Panel server error: %v\n", err)
+		fmt.Fprintf(os.Stderr, "AnGe-Panel server error: %v\n", err)
 		os.Exit(1)
 	}
 }

@@ -6,7 +6,10 @@ import type {
   PanelItem,
   PanelSession,
   ResolvedLang,
+  SyncDedupMode,
 } from '@/shared/types'
+import type { PanelExtensionReleasePayload } from '@/shared/update'
+import { sanitizeExtensionSlogan } from '@/shared/slogan'
 
 export class PanelApiError extends Error {
   readonly kind: 'auth' | 'network' | 'business'
@@ -99,8 +102,17 @@ async function requestJson<T>(
   return json.data as T
 }
 
-export async function verifyPanelInstance(origin: string): Promise<{ appName: string; versionName: string }> {
-  const data = await requestJson<{ appName?: string; versionName?: string; runtimeEnv?: string }>(
+export async function verifyPanelInstance(origin: string): Promise<{
+  appName: string
+  versionName: string
+  extensionSlogan: string
+}> {
+  const data = await requestJson<{
+    appName?: string
+    versionName?: string
+    runtimeEnv?: string
+    extensionSlogan?: string
+  }>(
     origin,
     '/api/about',
     { timeoutMs: 8000 },
@@ -108,13 +120,24 @@ export async function verifyPanelInstance(origin: string): Promise<{ appName: st
   // 兼容新版（带 appName）与历史版本（含 versionName 与 runtimeEnv）
   const looksValid = Boolean(
     data
-    && (data.appName === 'X-Panel' || (typeof data.versionName === 'string' && data.versionName.trim().length > 0)),
+    && (data.appName === 'AnGe-Panel' || (typeof data.versionName === 'string' && data.versionName.trim().length > 0)),
   )
   if (!looksValid)
-    throw new PanelApiError('business', 'Target host is not a valid X-Panel instance')
+    throw new PanelApiError('business', 'Target host is not a valid AnGe-Panel instance')
   return {
-    appName: data.appName || 'X-Panel',
+    appName: data.appName || 'AnGe-Panel',
     versionName: data.versionName || '',
+    extensionSlogan: sanitizeExtensionSlogan(data.extensionSlogan),
+  }
+}
+
+export async function fetchPanelGlobalSlogan(origin: string): Promise<string | null> {
+  try {
+    const info = await verifyPanelInstance(origin)
+    return info.extensionSlogan
+  }
+  catch {
+    return null
   }
 }
 
@@ -127,12 +150,13 @@ export async function loginPanelInstance(
     vcode?: string
   },
   lang: ResolvedLang,
-): Promise<{ token: string; userId: number; username: string }> {
+): Promise<{ token: string; userId: number; username: string; role?: number }> {
   const data = await requestJson<{
     id?: number
     userId?: number
     username?: string
     name?: string
+    role?: number
     token?: string
   }>(origin, '/api/login', {
     lang,
@@ -152,14 +176,15 @@ export async function loginPanelInstance(
     token,
     userId,
     username: String(data?.name || data?.username || credentials.username.trim()),
+    role: typeof data?.role === 'number' && Number.isFinite(data.role) ? data.role : undefined,
   }
 }
 
 export async function verifyUserSession(
   origin: string,
   token: string,
-): Promise<{ userId: number; username: string }> {
-  const data = await requestJson<{ userId?: number; id?: number; name?: string; username?: string }>(
+): Promise<{ userId: number; username: string; role?: number }> {
+  const data = await requestJson<{ userId?: number; id?: number; name?: string; username?: string; role?: number }>(
     origin,
     '/api/user/getInfo',
     { token, timeoutMs: 8000 },
@@ -170,6 +195,27 @@ export async function verifyUserSession(
   return {
     userId,
     username: String(data?.name || data?.username || `User #${userId}`),
+    role: typeof data?.role === 'number' && Number.isFinite(data.role) ? data.role : undefined,
+  }
+}
+
+export async function fetchPanelExtensionRelease(
+  session: PanelSession,
+  lang: ResolvedLang,
+): Promise<PanelExtensionReleasePayload | null> {
+  try {
+    return await requestJson<PanelExtensionReleasePayload>(
+      session.origin,
+      '/api/system/extension/latest',
+      {
+        token: session.token,
+        lang,
+        timeoutMs: 6000,
+      },
+    )
+  }
+  catch {
+    return null
   }
 }
 
@@ -255,7 +301,7 @@ export async function saveItemIcon(
 export interface ImportGroupPayload {
   title: string
   icon: string
-  groupType: 'website'
+  groupType: GroupType
   isPrivate: boolean
   items: Array<{
     title: string
@@ -269,6 +315,7 @@ export async function importAppendGroups(
   session: PanelSession,
   groups: ImportGroupPayload[],
   lang: ResolvedLang,
+  dedupMode: SyncDedupMode = 'domain',
 ): Promise<{ groups: number; items: number; skippedItems: number }> {
   // 按后端单批上限（200 组 / 5000 项）自动分片提交，极端大书签库也不会超限
   const MAX_GROUPS = 180
@@ -303,7 +350,7 @@ export async function importAppendGroups(
       {
         token: session.token,
         lang,
-        body: { groups: batch },
+        body: { groups: batch, dedupMode },
         timeoutMs: 30000,
       },
     )

@@ -1,4 +1,5 @@
 import { ss } from '@/utils/storage'
+import { EXTENSION_SLOGAN_MAX_LENGTH, PANEL_SLOGAN_MAX_LENGTH, sanitizeSloganText } from '@/utils/slogan'
 
 const LOCAL_NAME = 'appSetting'
 
@@ -11,6 +12,8 @@ export interface AppState {
   siderCollapsed: boolean
   theme: Theme
   language: Language
+  panelSlogan: string
+  extensionSlogan: string
 }
 
 export function resolveSystemLanguage(preferredLang?: string): EffectiveLanguage {
@@ -41,7 +44,13 @@ export function resolveEffectiveLanguage(language?: Language | string | null): E
 }
 
 export function defaultSetting(): AppState {
-  return { siderCollapsed: false, theme: 'auto', language: 'auto' }
+  return {
+    siderCollapsed: false,
+    theme: 'auto',
+    language: 'auto',
+    panelSlogan: '',
+    extensionSlogan: '',
+  }
 }
 
 export function getLocalSetting(): AppState {
@@ -51,6 +60,8 @@ export function getLocalSetting(): AppState {
     merged.theme = 'auto'
   if (merged.language !== 'auto' && merged.language !== 'zh-CN' && merged.language !== 'zh-TW' && merged.language !== 'en-US')
     merged.language = 'auto'
+  merged.panelSlogan = sanitizeSloganText(merged.panelSlogan, PANEL_SLOGAN_MAX_LENGTH)
+  merged.extensionSlogan = sanitizeSloganText(merged.extensionSlogan, EXTENSION_SLOGAN_MAX_LENGTH)
   return merged
 }
 

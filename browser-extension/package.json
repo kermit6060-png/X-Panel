@@ -1,9 +1,9 @@
 {
-  "name": "x-panel-browser-extension",
-  "version": "1.0.2",
+  "name": "ange-panel-browser-extension",
+  "version": "1.0.11",
   "private": true,
   "type": "module",
-  "description": "X-Panel Chrome & Edge browser extension for quick bookmarking and folder-by-folder bookmark syncing",
+  "description": "AnGe-Panel Chrome & Edge browser extension for quick bookmarking and folder-by-folder bookmark syncing",
   "scripts": {
     "build": "node scripts/build.mjs",
     "type-check": "vue-tsc --noEmit",

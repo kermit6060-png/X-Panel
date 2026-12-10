@@ -8,6 +8,8 @@ export interface AboutInfo {
   goArch?: string
   archLabel?: string
   canSelfUpdate?: boolean
+  panelSlogan?: string
+  extensionSlogan?: string
 }
 
 export interface UpdateCheckResult {

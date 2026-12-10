@@ -47,6 +47,7 @@ func PublicModeInterceptor(c *gin.Context) {
 					c.Set("userInfo", info)
 					return
 				}
+				global.CUserToken.Delete(cToken)
 			}
 		}
 	}

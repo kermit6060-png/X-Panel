@@ -74,7 +74,8 @@ func TestLoginConfigAppearanceWhitelistAndDefaults(t *testing.T) {
 		respEmpty.Data.LoginAppearance.CleanCanvasMode != false ||
 		respEmpty.Data.LoginAppearance.BackgroundBlur != 20 ||
 		respEmpty.Data.LoginAppearance.GlobalRadiusPx != 16 ||
-		respEmpty.Data.LoginAppearance.ControlBgOpacity != 35 ||
+		respEmpty.Data.LoginAppearance.ControlBgOpacity != 40 ||
+		respEmpty.Data.LoginAppearance.ControlBgHoverOpacity != 70 ||
 		respEmpty.Data.LoginAppearance.BackgroundMaskLight != 0.1 ||
 		respEmpty.Data.LoginAppearance.BackgroundMaskDark != 0.6 {
 		t.Fatalf("unexpected default loginAppearance: %+v", respEmpty.Data.LoginAppearance)
@@ -102,6 +103,7 @@ func TestLoginConfigAppearanceWhitelistAndDefaults(t *testing.T) {
 			"globalRadiusEnabled": true,
 			"globalRadiusPx": 18,
 			"controlBgOpacity": 65,
+			"controlBgHoverOpacity": 80,
 			"footerHtml": "<b>secret-footer</b>",
 			"logoText": "PrivateTitle"
 		}`,
@@ -131,7 +133,8 @@ func TestLoginConfigAppearanceWhitelistAndDefaults(t *testing.T) {
 		got.BackgroundMaskDark != 0.65 ||
 		got.GlobalRadiusEnabled != true ||
 		got.GlobalRadiusPx != 18 ||
-		got.ControlBgOpacity != 65 {
+		got.ControlBgOpacity != 65 ||
+		got.ControlBgHoverOpacity != 80 {
 		t.Fatalf("unexpected admin loginAppearance: %+v", got)
 	}
 	// 确认非白名单字段（如 footerHtml / logoText）未泄漏
@@ -149,7 +152,8 @@ func TestLoginConfigAppearanceWhitelistAndDefaults(t *testing.T) {
 		"backgroundMaskDark": 1.5,
 		"globalRadiusEnabled": false,
 		"globalRadiusPx": 80,
-		"controlBgOpacity": 150
+		"controlBgOpacity": 150,
+		"controlBgHoverOpacity": -10
 	}`)
 	wUnsafe := httptest.NewRecorder()
 	r.ServeHTTP(wUnsafe, httptest.NewRequest(http.MethodGet, "/loginConfig", nil))
@@ -166,7 +170,7 @@ func TestLoginConfigAppearanceWhitelistAndDefaults(t *testing.T) {
 	if gotUnsafe.BackgroundImageSrc != "" {
 		t.Fatalf("expected unsafe backgroundImageSrc stripped, got %q", gotUnsafe.BackgroundImageSrc)
 	}
-	if gotUnsafe.BackgroundBlur != 40 || gotUnsafe.BackgroundMaskNumber != 0 || gotUnsafe.BackgroundMaskLight != 0 || gotUnsafe.BackgroundMaskDark != 0.9 || gotUnsafe.GlobalRadiusEnabled != false || gotUnsafe.GlobalRadiusPx != 30 || gotUnsafe.ControlBgOpacity != 100 {
+	if gotUnsafe.BackgroundBlur != 40 || gotUnsafe.BackgroundMaskNumber != 0 || gotUnsafe.BackgroundMaskLight != 0 || gotUnsafe.BackgroundMaskDark != 0.9 || gotUnsafe.GlobalRadiusEnabled != false || gotUnsafe.GlobalRadiusPx != 30 || gotUnsafe.ControlBgOpacity != 100 || gotUnsafe.ControlBgHoverOpacity != 0 {
 		t.Fatalf("expected clamped appearance values, got %+v", gotUnsafe)
 	}
 }
@@ -240,5 +244,102 @@ func TestLoginConfigPublicVisitEnabledFlag(t *testing.T) {
 	}
 	if fetchFlag() {
 		t.Fatalf("expected publicVisitEnabled=false after unset")
+	}
+}
+
+func TestLoginConfigMultiAccountSwitchFlag(t *testing.T) {
+	db := setupOpennessTestDB(t)
+	global.SystemSetting = &systemSetting.SystemSettingCache{}
+
+	api := Openness{}
+	r := gin.New()
+	r.GET("/loginConfig", api.LoginConfig)
+
+	fetchFlag := func() bool {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/loginConfig", nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d", w.Code)
+		}
+		var resp struct {
+			Code int `json:"code"`
+			Data struct {
+				MultiAccountSwitch bool `json:"multiAccountSwitch"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || resp.Code != 0 {
+			t.Fatalf("unexpected loginConfig response: %s", w.Body.String())
+		}
+		return resp.Data.MultiAccountSwitch
+	}
+
+	if fetchFlag() {
+		t.Fatalf("expected multiAccountSwitch=false by default")
+	}
+	// 账号不足 2 个时，即使底层配置为 true，loginConfig 也必须返回 false
+	u1 := models.User{Username: "multi_u1", Name: "U1", Status: 1, Role: 1}
+	db.Create(&u1)
+	if err := global.SystemSetting.Set(systemSetting.PANEL_MULTI_ACCOUNT_SWITCH, true); err != nil {
+		t.Fatalf("enable multiAccountSwitch failed: %v", err)
+	}
+	if fetchFlag() {
+		t.Fatalf("expected multiAccountSwitch=false when only 1 account exists")
+	}
+
+	// 达到 2 个账号后生效返回 true
+	u2 := models.User{Username: "multi_u2", Name: "U2", Status: 1, Role: 2}
+	db.Create(&u2)
+	if !fetchFlag() {
+		t.Fatalf("expected multiAccountSwitch=true when >=2 accounts exist and enabled")
+	}
+	if err := global.SystemSetting.Set(systemSetting.PANEL_MULTI_ACCOUNT_SWITCH, false); err != nil {
+		t.Fatalf("disable multiAccountSwitch failed: %v", err)
+	}
+	if fetchFlag() {
+		t.Fatalf("expected multiAccountSwitch=false after disabling")
+	}
+}
+
+func TestLoginConfigGlobalSlogans(t *testing.T) {
+	_ = setupOpennessTestDB(t)
+	global.SystemSetting = &systemSetting.SystemSettingCache{}
+
+	api := Openness{}
+	r := gin.New()
+	r.GET("/loginConfig", api.LoginConfig)
+
+	fetchSlogans := func() (string, string) {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/loginConfig", nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d", w.Code)
+		}
+		var resp struct {
+			Code int `json:"code"`
+			Data struct {
+				PanelSlogan     string `json:"panelSlogan"`
+				ExtensionSlogan string `json:"extensionSlogan"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || resp.Code != 0 {
+			t.Fatalf("unexpected loginConfig response: %s", w.Body.String())
+		}
+		return resp.Data.PanelSlogan, resp.Data.ExtensionSlogan
+	}
+
+	if ps, es := fetchSlogans(); ps != "" || es != "" {
+		t.Fatalf("expected empty default slogans, got panel=%q ext=%q", ps, es)
+	}
+
+	if _, err := systemSetting.SetSloganConfig(global.SystemSetting, systemSetting.SloganConfig{
+		PanelSlogan:     "  全站定制面板 Slogan\n",
+		ExtensionSlogan: "  全站插件 Slogan\t",
+	}); err != nil {
+		t.Fatalf("SetSloganConfig failed: %v", err)
+	}
+
+	ps, es := fetchSlogans()
+	if ps != "全站定制面板 Slogan" || es != "全站插件 Slogan" {
+		t.Fatalf("unexpected global slogans: panel=%q ext=%q", ps, es)
 	}
 }

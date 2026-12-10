@@ -71,8 +71,9 @@ func LoginInterceptor(c *gin.Context) {
 	}
 
 	mUser := models.User{}
-	// 去库中查询是否存在该用户；否则返回错误
+	// 去库中查询是否存在该用户；否则清理失效会话缓存并返回错误
 	if info, err := mUser.GetUserInfoByToken(token); err != nil || info.Token == "" || info.ID == 0 {
+		global.CUserToken.Delete(cToken)
 		apiReturn.ErrorCode(c, 1001, global.Lang.Get("login.err_token_expire"), nil)
 		c.Abort()
 		return

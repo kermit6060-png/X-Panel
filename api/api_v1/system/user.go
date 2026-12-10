@@ -9,6 +9,7 @@ import (
 	"sun-panel/api/api_v1/common/base"
 	"sun-panel/global"
 	"sun-panel/lib/cmn"
+	"sun-panel/lib/cmn/systemSetting"
 	"sun-panel/models"
 	"sync"
 	"time"
@@ -65,14 +66,18 @@ func (a *UserApi) GetInfo(c *gin.Context) {
 func (a *UserApi) GetAuthInfo(c *gin.Context) {
 	userInfo, _ := base.GetCurrentUserInfo(c)
 	visitMode := base.GetCurrentVisitMode(c)
+	multiAccountSwitch := systemSetting.IsMultiAccountSwitchEffective(global.SystemSetting, global.Db)
+	publicVisitEnabled := systemSetting.IsPublicVisitEnabled(global.SystemSetting, global.Db)
 	user := models.User{}
 	if visitMode == base.VISIT_MODE_PUBLIC {
 		// 公开访客模式下隐藏真实账号登录名、ID 与管理员角色，避免账号枚举
 		user.HeadImage = userInfo.HeadImage
 		user.Name = userInfo.Name
 		apiReturn.SuccessData(c, gin.H{
-			"user":      user,
-			"visitMode": visitMode,
+			"user":               user,
+			"visitMode":          visitMode,
+			"multiAccountSwitch": multiAccountSwitch,
+			"publicVisitEnabled": publicVisitEnabled,
 		})
 		return
 	}
@@ -82,8 +87,10 @@ func (a *UserApi) GetAuthInfo(c *gin.Context) {
 	user.Role = userInfo.Role
 	user.Username = userInfo.Username
 	apiReturn.SuccessData(c, gin.H{
-		"user":      user,
-		"visitMode": visitMode,
+		"user":               user,
+		"visitMode":          visitMode,
+		"multiAccountSwitch": multiAccountSwitch,
+		"publicVisitEnabled": publicVisitEnabled,
 	})
 }
 

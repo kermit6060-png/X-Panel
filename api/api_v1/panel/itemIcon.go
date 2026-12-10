@@ -32,13 +32,16 @@ type ItemIcon struct {
 }
 
 const (
-	maxBatchAddIcons       = 100
-	maxSortItemsPerRequest = 500
-	maxOverwriteGroups     = 200
-	maxOverwriteTotalItems = 5000
-	maxIconConfigJSONBytes = 64*1024 - 1
-	maxItemNoteRunes       = 4000
-	maxUrlTitleRunes       = 30
+	maxBatchAddIcons        = 100
+	maxSortItemsPerRequest  = 500
+	maxOverwriteGroups      = 200
+	maxOverwriteTotalItems  = 5000
+	maxIconConfigJSONBytes  = 64*1024 - 1
+	maxItemNoteRunes        = 4000
+	maxUrlTitleRunes        = 30
+	maxGroupTitleRunes      = 50
+	importItemBatchMaxCount = 20
+	importItemBatchMaxBytes = 512 * 1024
 )
 
 var (
@@ -288,30 +291,47 @@ func (a *ItemIcon) Edit(c *gin.Context) {
 
 	txErr := global.Db.Transaction(func(tx *gorm.DB) error {
 		// 事务内校验目标分组归属当前用户，防止并发删组写入悬空记录
-		var groupCount int64
-		if err := tx.Model(&models.ItemIconGroup{}).
+		var targetGroup models.ItemIconGroup
+		if err := tx.Select("id, group_type").
 			Where("id = ? AND user_id = ?", req.ItemIconGroupId, userInfo.ID).
-			Count(&groupCount).Error; err != nil {
+			First(&targetGroup).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errNoGroup
+			}
 			return err
 		}
-		if groupCount == 0 {
-			return errNoGroup
-		}
 
-		// 重复链接检查（区分真实 DB 错误与 ErrRecordNotFound）
+		// 重复链接检查（按网站导航 / 网页收藏分类隔离，区分真实 DB 错误与 ErrRecordNotFound）
 		if req.Url != "" {
-			var existItem models.ItemIcon
-			checkDb := tx.Model(&models.ItemIcon{}).Where("url = ? AND user_id = ?", req.Url, req.UserId)
-			if req.ID != 0 {
-				checkDb = checkDb.Where("id != ?", req.ID)
+			targetType := strings.TrimSpace(targetGroup.GroupType)
+			if targetType != "webpage" {
+				targetType = "website"
 			}
-			findErr := checkDb.First(&existItem).Error
-			if findErr == nil {
-				duplicateHint = existItem.Title
-				return errors.New("duplicate url")
+			var sameTypeGroupIDs []uint
+			groupScope := tx.Model(&models.ItemIconGroup{}).Where("user_id = ?", userInfo.ID)
+			if targetType == "webpage" {
+				groupScope = groupScope.Where("group_type = ?", "webpage")
+			} else {
+				groupScope = groupScope.Where("group_type = '' OR group_type IS NULL OR group_type != ?", "webpage")
 			}
-			if !errors.Is(findErr, gorm.ErrRecordNotFound) {
-				return findErr
+			if err := groupScope.Pluck("id", &sameTypeGroupIDs).Error; err != nil {
+				return err
+			}
+			if len(sameTypeGroupIDs) > 0 {
+				var existItem models.ItemIcon
+				checkDb := tx.Model(&models.ItemIcon{}).
+					Where("url = ? AND user_id = ? AND item_icon_group_id IN ?", req.Url, req.UserId, sameTypeGroupIDs)
+				if req.ID != 0 {
+					checkDb = checkDb.Where("id != ?", req.ID)
+				}
+				findErr := checkDb.First(&existItem).Error
+				if findErr == nil {
+					duplicateHint = existItem.Title
+					return errors.New("duplicate url")
+				}
+				if !errors.Is(findErr, gorm.ErrRecordNotFound) {
+					return findErr
+				}
 			}
 		}
 
@@ -748,7 +768,8 @@ type importOverwriteGroup struct {
 }
 
 type importOverwriteReq struct {
-	Groups []importOverwriteGroup `json:"groups"`
+	Groups    []importOverwriteGroup `json:"groups"`
+	DedupMode string                 `json:"dedupMode,omitempty"`
 }
 
 // ImportOverwrite 在单一事务内原子执行覆盖导入：先全量校验所有分组与条目合法性，校验全通过后再清空旧数据并写入新数据，任意失败整批回滚。
@@ -772,7 +793,7 @@ func (a *ItemIcon) ImportOverwrite(c *gin.Context) {
 	var stats importSaveStats
 	txErr := global.Db.Transaction(func(tx *gorm.DB) error {
 		var saveErr error
-		stats, saveErr = savePreparedGroupsInTx(tx, userInfo.ID, "overwrite", prepared)
+		stats, saveErr = savePreparedGroupsInTx(tx, userInfo.ID, "overwrite", "", prepared)
 		return saveErr
 	})
 	if txErr != nil {

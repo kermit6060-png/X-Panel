@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { NButton, NInput, NSpin, useMessage } from 'naive-ui'
+import { NButton, NInput, NSpin, NSwitch, useMessage } from 'naive-ui'
 import { getListWithGroups } from '@/api/panel/itemIcon'
 import { SvgIcon } from '@/components/common'
 import { usePanelState } from '@/store'
@@ -45,6 +45,13 @@ function syncDraftsFromStore() {
 const normalizedDraftNames = computed(() => sanitizeLinkSlotNames(draftNames.value))
 
 const hasAnyCustomName = computed(() => Object.keys(normalizedDraftNames.value).length > 0)
+
+const onlyShowMatchedLinkItems = computed(() => panelState.panelConfig.linkSlotFilterOnly === true)
+
+function handleToggleFilterBySlotOnly(val: boolean) {
+  panelState.panelConfig.linkSlotFilterOnly = Boolean(val)
+  panelState.schedulePanelConfigSave(300)
+}
 
 const slotRows = computed<SlotRowView[]>(() => {
   const rows: SlotRowView[] = []
@@ -317,7 +324,23 @@ onBeforeUnmount(() => {
 
     <!-- 底部操作栏 -->
     <div class="sp-ls-footer">
-      <span class="sp-ls-footer-hint">{{ $t('apps.linkSlotManage.footerHint') }}</span>
+      <div class="sp-ls-footer-left">
+        <div class="sp-ls-filter-switch">
+          <span
+            class="sp-ls-filter-label"
+            @click="handleToggleFilterBySlotOnly(!onlyShowMatchedLinkItems)"
+          >
+            {{ $t('apps.linkSlotManage.filterBySlotOnly') }}
+          </span>
+          <NSwitch
+            :value="onlyShowMatchedLinkItems"
+            size="small"
+            :aria-label="$t('apps.linkSlotManage.filterBySlotOnly')"
+            @update:value="handleToggleFilterBySlotOnly"
+          />
+        </div>
+        <span class="sp-ls-footer-hint">{{ $t('apps.linkSlotManage.footerHint') }}</span>
+      </div>
       <NButton size="small" type="primary" :loading="saving" @click="handleSaveNow">
         <template #icon>
           <SvgIcon icon="lucide:save" />
@@ -554,10 +577,6 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 10px 12px;
-  border-radius: var(--sp-ui-radius-sm);
-  border: 1px solid var(--sp-border);
-  background-color: var(--sp-subtle);
   font-size: 12px;
   line-height: 1.5;
   color: var(--sp-ink-secondary);
@@ -580,8 +599,32 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 
+.sp-ls-footer-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sp-ls-filter-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sp-ls-filter-label {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--sp-ink);
+  cursor: pointer;
+  user-select: none;
+}
+
 .sp-ls-footer-hint {
   font-size: 12px;
+  line-height: 1.4;
   color: var(--sp-ink-muted);
 }
 

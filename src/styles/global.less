@@ -27,10 +27,11 @@
   --sp-shadow-md: 0 8px 20px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.05);
   --sp-shadow-lg: 0 18px 40px rgba(15, 23, 42, 0.14);
 
-  /* Unified Control Surface defaults (Light: #FFFFFF @ 35% opacity / 65% transparency, synced dynamically by useTheme.ts) */
-  --sp-control-bg: rgba(255, 255, 255, 0.35);
-  --sp-control-bg-hover: rgba(255, 255, 255, 0.55);
+  /* Unified Control Surface defaults (Light: #FFFFFF @ 40% opacity / 60% transparency, hover 70% opacity / 30% transparency, synced dynamically by useTheme.ts) */
+  --sp-control-bg: rgba(255, 255, 255, 0.4);
+  --sp-control-bg-hover: rgba(255, 255, 255, 0.7);
   --sp-control-blur: blur(12px);
+  --sp-floating-blur: blur(12px);
   --sp-control-border: #D5DCE6;
   --sp-control-ink: #111827;
   --sp-control-ink-secondary: #4B5563;
@@ -38,31 +39,31 @@
   --sp-control-rest-shadow: none;
   --sp-control-hover-glow: inset 0 0 0 1px rgba(15, 118, 110, 0.56), 0 0 14px rgba(15, 118, 110, 0.24), 0 0 4px rgba(15, 118, 110, 0.16);
   --sp-control-focus-glow: inset 0 0 0 1px rgba(15, 118, 110, 0.56), 0 0 16px rgba(15, 118, 110, 0.32), 0 0 5px rgba(15, 118, 110, 0.20);
-  --sp-tooltip-bg: rgba(255, 255, 255, 0.86);
+  --sp-tooltip-bg: rgba(255, 255, 255, 0.7);
   --sp-tooltip-ink: #111827;
   --sp-tooltip-border: #D5DCE6;
-  --sp-icon-surface-bg: rgba(255, 255, 255, 0.35);
-  --sp-icon-surface-bg-hover: rgba(255, 255, 255, 0.55);
+  --sp-icon-surface-bg: rgba(255, 255, 255, 0.4);
+  --sp-icon-surface-bg-hover: rgba(255, 255, 255, 0.7);
   --sp-icon-surface-blur: blur(12px);
   --sp-icon-surface-ink: #111827;
   --sp-icon-surface-ink-secondary: #4B5563;
   --sp-icon-slot-bg: rgba(15, 23, 42, 0.05);
-  --sp-icon-skeleton-bg: rgba(255, 255, 255, 0.35);
-  --sp-icon-skeleton-bg-end: rgba(255, 255, 255, 0.21);
-  --sp-search-surface-bg: rgba(255, 255, 255, 0.35);
-  --sp-search-surface-bg-hover: rgba(255, 255, 255, 0.55);
+  --sp-icon-skeleton-bg: rgba(255, 255, 255, 0.4);
+  --sp-icon-skeleton-bg-end: rgba(255, 255, 255, 0.24);
+  --sp-search-surface-bg: rgba(255, 255, 255, 0.4);
+  --sp-search-surface-bg-hover: rgba(255, 255, 255, 0.7);
   --sp-search-surface-blur: blur(12px);
   --sp-search-surface-ink: #111827;
   --sp-search-surface-ink-muted: #6B7280;
   --sp-search-surface-border: #D5DCE6;
   --sp-search-surface-subtle: rgba(15, 23, 42, 0.06);
-  --sp-tabs-surface-bg: rgba(255, 255, 255, 0.35);
-  --sp-tabs-surface-bg-hover: rgba(255, 255, 255, 0.55);
+  --sp-tabs-surface-bg: rgba(255, 255, 255, 0.4);
+  --sp-tabs-surface-bg-hover: rgba(255, 255, 255, 0.7);
   --sp-tabs-surface-blur: blur(12px);
   --sp-tabs-surface-border: #D5DCE6;
   --sp-tabs-surface-ink: #4B5563;
   --sp-tabs-surface-ink-hover: #111827;
-  --sp-tabs-active-bg: rgba(255, 255, 255, 0.32);
+  --sp-tabs-active-bg: rgba(255, 255, 255, 0.36);
   --sp-tabs-active-ink: #111827;
   --sp-tabs-active-shadow: none;
 
@@ -72,11 +73,10 @@
   --sp-ui-radius-sm: 13px;
   --sp-ui-radius-xs: 11px;
   --sp-ui-radius-pill: 999px;
-  --sp-scrollbar-width: 12px;
+  --sp-scrollbar-width: 10px;
   --sp-scrollbar-thumb: rgba(71, 85, 105, 0.45);
   --sp-scrollbar-thumb-hover: rgba(71, 85, 105, 0.72);
   accent-color: var(--sp-accent);
-  scrollbar-color: var(--sp-scrollbar-thumb) transparent;
 
   /* Typography & Motion */
   --sp-font-sans: 'Geist', 'Satoshi', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
@@ -117,10 +117,11 @@
   --sp-shadow-md: 0 10px 26px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.10);
   --sp-shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.62);
 
-  /* Unified Control Surface defaults (Dark: #1E2530 @ 35% opacity / 65% transparency) */
-  --sp-control-bg: rgba(30, 37, 48, 0.35);
-  --sp-control-bg-hover: rgba(30, 37, 48, 0.55);
+  /* Unified Control Surface defaults (Dark: #1E2530 @ 40% opacity / 60% transparency, hover 70% opacity / 30% transparency) */
+  --sp-control-bg: rgba(30, 37, 48, 0.4);
+  --sp-control-bg-hover: rgba(30, 37, 48, 0.7);
   --sp-control-blur: blur(12px);
+  --sp-floating-blur: blur(12px);
   --sp-control-border: rgba(255, 255, 255, 0.18);
   --sp-control-ink: #F3F6FA;
   --sp-control-ink-secondary: rgba(243, 246, 250, 0.76);
@@ -128,26 +129,26 @@
   --sp-control-rest-shadow: none;
   --sp-control-hover-glow: inset 0 0 0 1px rgba(254, 243, 199, 0.45), 0 0 12px rgba(254, 243, 199, 0.18), 0 0 4px rgba(254, 243, 199, 0.12);
   --sp-control-focus-glow: inset 0 0 0 1px rgba(254, 243, 199, 0.45), 0 0 14px rgba(254, 243, 199, 0.24), 0 0 5px rgba(254, 243, 199, 0.16);
-  --sp-tooltip-bg: rgba(30, 37, 48, 0.88);
+  --sp-tooltip-bg: rgba(30, 37, 48, 0.7);
   --sp-tooltip-ink: #F3F6FA;
   --sp-tooltip-border: rgba(255, 255, 255, 0.18);
-  --sp-icon-surface-bg: rgba(30, 37, 48, 0.35);
-  --sp-icon-surface-bg-hover: rgba(30, 37, 48, 0.55);
+  --sp-icon-surface-bg: rgba(30, 37, 48, 0.4);
+  --sp-icon-surface-bg-hover: rgba(30, 37, 48, 0.7);
   --sp-icon-surface-blur: blur(12px);
   --sp-icon-surface-ink: #F3F6FA;
   --sp-icon-surface-ink-secondary: rgba(243, 246, 250, 0.76);
   --sp-icon-slot-bg: rgba(255, 255, 255, 0.08);
-  --sp-icon-skeleton-bg: rgba(30, 37, 48, 0.35);
-  --sp-icon-skeleton-bg-end: rgba(30, 37, 48, 0.21);
-  --sp-search-surface-bg: rgba(30, 37, 48, 0.35);
-  --sp-search-surface-bg-hover: rgba(30, 37, 48, 0.55);
+  --sp-icon-skeleton-bg: rgba(30, 37, 48, 0.4);
+  --sp-icon-skeleton-bg-end: rgba(30, 37, 48, 0.24);
+  --sp-search-surface-bg: rgba(30, 37, 48, 0.4);
+  --sp-search-surface-bg-hover: rgba(30, 37, 48, 0.7);
   --sp-search-surface-blur: blur(12px);
   --sp-search-surface-ink: #F3F6FA;
   --sp-search-surface-ink-muted: rgba(243, 246, 250, 0.62);
   --sp-search-surface-border: rgba(255, 255, 255, 0.18);
   --sp-search-surface-subtle: rgba(255, 255, 255, 0.10);
-  --sp-tabs-surface-bg: rgba(30, 37, 48, 0.35);
-  --sp-tabs-surface-bg-hover: rgba(30, 37, 48, 0.55);
+  --sp-tabs-surface-bg: rgba(30, 37, 48, 0.4);
+  --sp-tabs-surface-bg-hover: rgba(30, 37, 48, 0.7);
   --sp-tabs-surface-blur: blur(12px);
   --sp-tabs-surface-border: rgba(255, 255, 255, 0.18);
   --sp-tabs-surface-ink: rgba(243, 246, 250, 0.76);
@@ -239,12 +240,160 @@ body {
   transform: scale(0.96) !important;
 }
 
+/* 全站弹窗遮罩与面板背景统一对齐浮层毛玻璃（透明度跟随鼠标悬停背景透明度 + 背景模糊） */
+.n-modal-mask {
+  background-color: rgba(15, 23, 42, 0.20) !important;
+}
+
+.dark .n-modal-mask {
+  background-color: rgba(0, 0, 0, 0.36) !important;
+}
+
 .n-modal.n-card,
 .n-dialog,
 .sp-modal-card {
+  --n-color: var(--sp-control-bg-hover) !important;
+  --n-color-modal: var(--sp-control-bg-hover) !important;
+  --n-action-color: var(--sp-subtle) !important;
+  --sp-surface: rgba(255, 255, 255, 0.62);
+  --sp-subtle: rgba(15, 23, 42, 0.06);
+  --sp-canvas: rgba(15, 23, 42, 0.055);
+  --sp-border: rgba(15, 23, 42, 0.12);
+  --sp-border-strong: rgba(15, 23, 42, 0.22);
+  --sp-ink-muted: #525B68;
   border-radius: var(--sp-ui-radius-lg) !important;
-  border: 1px solid var(--sp-border) !important;
+  border: 1px solid var(--sp-tooltip-border) !important;
+  background: var(--sp-control-bg-hover) !important;
+  background-color: var(--sp-control-bg-hover) !important;
+  backdrop-filter: var(--sp-floating-blur);
+  -webkit-backdrop-filter: var(--sp-floating-blur);
   box-shadow: var(--sp-shadow-lg) !important;
+}
+
+.dark .n-modal.n-card,
+.dark .n-dialog,
+.dark .sp-modal-card {
+  --sp-surface: rgba(255, 255, 255, 0.08);
+  --sp-subtle: rgba(255, 255, 255, 0.06);
+  --sp-canvas: rgba(10, 13, 18, 0.28);
+  --sp-border: rgba(255, 255, 255, 0.14);
+  --sp-border-strong: rgba(255, 255, 255, 0.24);
+  --sp-ink-muted: #9AA6B8;
+}
+
+/* 毛玻璃弹窗内部表单控件同步半透表面，避免实色块割裂观感 */
+.n-modal.n-card .n-input:not(.n-input--error-status):not(.n-input--disabled),
+.sp-modal-card .n-input:not(.n-input--error-status):not(.n-input--disabled),
+.n-dialog .n-input:not(.n-input--error-status):not(.n-input--disabled) {
+  --n-color: rgba(255, 255, 255, 0.52) !important;
+  --n-color-focus: rgba(255, 255, 255, 0.78) !important;
+  --n-border: 1px solid var(--sp-border) !important;
+}
+
+.dark .n-modal.n-card .n-input:not(.n-input--error-status):not(.n-input--disabled),
+.dark .sp-modal-card .n-input:not(.n-input--error-status):not(.n-input--disabled),
+.dark .n-dialog .n-input:not(.n-input--error-status):not(.n-input--disabled) {
+  --n-color: rgba(15, 20, 28, 0.34) !important;
+  --n-color-focus: rgba(15, 20, 28, 0.54) !important;
+  --n-border: 1px solid var(--sp-border) !important;
+}
+
+.n-modal.n-card .n-input.n-input--disabled,
+.sp-modal-card .n-input.n-input--disabled,
+.n-dialog .n-input.n-input--disabled {
+  --n-color-disabled: rgba(15, 23, 42, 0.05) !important;
+  --n-border-disabled: 1px solid var(--sp-border) !important;
+}
+
+.dark .n-modal.n-card .n-input.n-input--disabled,
+.dark .sp-modal-card .n-input.n-input--disabled,
+.dark .n-dialog .n-input.n-input--disabled {
+  --n-color-disabled: rgba(255, 255, 255, 0.05) !important;
+  --n-border-disabled: 1px solid var(--sp-border) !important;
+}
+
+.n-modal.n-card .n-select:not(.sp-header-group-select) .n-base-selection:not(.n-base-selection--error-status):not(.n-base-selection--disabled),
+.sp-modal-card .n-select:not(.sp-header-group-select) .n-base-selection:not(.n-base-selection--error-status):not(.n-base-selection--disabled),
+.n-dialog .n-select:not(.sp-header-group-select) .n-base-selection:not(.n-base-selection--error-status):not(.n-base-selection--disabled) {
+  --n-color: rgba(255, 255, 255, 0.52) !important;
+  --n-color-active: rgba(255, 255, 255, 0.78) !important;
+  --n-border: 1px solid var(--sp-border) !important;
+}
+
+.dark .n-modal.n-card .n-select:not(.sp-header-group-select) .n-base-selection:not(.n-base-selection--error-status):not(.n-base-selection--disabled),
+.dark .sp-modal-card .n-select:not(.sp-header-group-select) .n-base-selection:not(.n-base-selection--error-status):not(.n-base-selection--disabled),
+.dark .n-dialog .n-select:not(.sp-header-group-select) .n-base-selection:not(.n-base-selection--error-status):not(.n-base-selection--disabled) {
+  --n-color: rgba(15, 20, 28, 0.34) !important;
+  --n-color-active: rgba(15, 20, 28, 0.54) !important;
+  --n-border: 1px solid var(--sp-border) !important;
+}
+
+.n-modal.n-card .n-button.n-button--default-type:not(.n-button--secondary):not(.n-button--tertiary):not(.n-button--quaternary):not(.n-button--text),
+.sp-modal-card .n-button.n-button--default-type:not(.n-button--secondary):not(.n-button--tertiary):not(.n-button--quaternary):not(.n-button--text),
+.n-dialog .n-button.n-button--default-type:not(.n-button--secondary):not(.n-button--tertiary):not(.n-button--quaternary):not(.n-button--text) {
+  --n-color: rgba(255, 255, 255, 0.42) !important;
+  --n-color-hover: rgba(255, 255, 255, 0.68) !important;
+  --n-color-pressed: rgba(255, 255, 255, 0.52) !important;
+  --n-color-focus: rgba(255, 255, 255, 0.68) !important;
+  --n-color-disabled: rgba(255, 255, 255, 0.24) !important;
+  --n-border: 1px solid var(--sp-border) !important;
+  --n-border-disabled: 1px solid var(--sp-border) !important;
+}
+
+.dark .n-modal.n-card .n-button.n-button--default-type:not(.n-button--secondary):not(.n-button--tertiary):not(.n-button--quaternary):not(.n-button--text),
+.dark .sp-modal-card .n-button.n-button--default-type:not(.n-button--secondary):not(.n-button--tertiary):not(.n-button--quaternary):not(.n-button--text),
+.dark .n-dialog .n-button.n-button--default-type:not(.n-button--secondary):not(.n-button--tertiary):not(.n-button--quaternary):not(.n-button--text) {
+  --n-color: rgba(255, 255, 255, 0.06) !important;
+  --n-color-hover: rgba(255, 255, 255, 0.12) !important;
+  --n-color-pressed: rgba(255, 255, 255, 0.08) !important;
+  --n-color-focus: rgba(255, 255, 255, 0.12) !important;
+  --n-color-disabled: rgba(255, 255, 255, 0.03) !important;
+  --n-border: 1px solid var(--sp-border) !important;
+  --n-border-disabled: 1px solid var(--sp-border) !important;
+}
+
+.n-modal.n-card .n-data-table,
+.sp-modal-card .n-data-table {
+  --n-th-color: var(--sp-subtle) !important;
+  --n-th-color-modal: var(--sp-subtle) !important;
+  --n-td-color: transparent !important;
+  --n-td-color-modal: transparent !important;
+  --n-td-color-hover: var(--sp-subtle) !important;
+  --n-td-color-hover-modal: var(--sp-subtle) !important;
+  --n-border-color: var(--sp-border) !important;
+  --n-border-color-modal: var(--sp-border) !important;
+  --n-merged-th-color: var(--sp-subtle) !important;
+  --n-merged-td-color: transparent !important;
+  --n-merged-td-color-hover: var(--sp-subtle) !important;
+  --n-merged-border-color: var(--sp-border) !important;
+}
+
+.n-modal.n-card .n-pagination,
+.sp-modal-card .n-pagination {
+  --n-item-color: var(--sp-surface) !important;
+  --n-item-color-hover: var(--sp-surface) !important;
+  --n-item-color-disabled: var(--sp-subtle) !important;
+  --n-item-border: 1px solid var(--sp-border) !important;
+  --n-item-border-disabled: 1px solid var(--sp-border) !important;
+  --n-button-color: var(--sp-surface) !important;
+  --n-button-color-hover: var(--sp-surface) !important;
+  --n-button-color-pressed: var(--sp-subtle) !important;
+  --n-button-border: 1px solid var(--sp-border) !important;
+}
+
+.n-modal.n-card .n-upload-dragger,
+.sp-modal-card .n-upload-dragger {
+  --n-dragger-color: var(--sp-subtle) !important;
+  --n-dragger-border: 1px dashed var(--sp-border-strong) !important;
+}
+
+.n-color-picker-panel {
+  --n-color: var(--sp-control-bg-hover) !important;
+  border: 1px solid var(--sp-tooltip-border) !important;
+  border-radius: var(--sp-ui-radius-sm) !important;
+  background-color: var(--sp-control-bg-hover) !important;
+  backdrop-filter: var(--sp-floating-blur);
+  -webkit-backdrop-filter: var(--sp-floating-blur);
 }
 
 /* 系统应用设置面板：全局去掉阴影（含面板本体与内部全部按钮/导航/输入/卡片/外发光） */
@@ -394,33 +543,75 @@ body {
   --n-text-color-focus: #5eead4 !important;
 }
 
-/* 暗色模式下实心语义按钮（warning / error / success）同步低眩光沉稳实底 + 柔和瓷白文字 */
-.dark .n-button.n-button--warning-type:not(.n-button--secondary):not(.n-button--tertiary):not(.n-button--quaternary):not(.n-button--ghost):not(.n-button--dashed):not(.n-button--text) {
-  --n-color: #b45309 !important;
-  --n-color-hover: #c8640d !important;
-  --n-color-pressed: #9a4508 !important;
-  --n-color-focus: #c8640d !important;
-  --n-text-color: #f4f4f5 !important;
+/* 全站警示/危险实心按钮统一为低眩光沉稳暖红 + 瓷白文字（含所有警告弹窗确定按钮，亮暗双主题统一质感） */
+.n-button.n-button--warning-type:not(.n-button--secondary):not(.n-button--tertiary):not(.n-button--quaternary):not(.n-button--ghost):not(.n-button--dashed):not(.n-button--text),
+.n-button.n-button--error-type:not(.n-button--secondary):not(.n-button--tertiary):not(.n-button--quaternary):not(.n-button--ghost):not(.n-button--dashed):not(.n-button--text) {
+  font-weight: 500;
+  --n-color: #c83232 !important;
+  --n-color-hover: #b42828 !important;
+  --n-color-pressed: #991b1b !important;
+  --n-color-focus: #b42828 !important;
+  --n-text-color: #ffffff !important;
   --n-text-color-hover: #ffffff !important;
-  --n-text-color-pressed: #f4f4f5 !important;
+  --n-text-color-pressed: #ffffff !important;
   --n-text-color-focus: #ffffff !important;
-  --n-border: 1px solid rgba(255, 255, 255, 0.08) !important;
-  --n-border-hover: 1px solid rgba(251, 191, 36, 0.32) !important;
+  --n-border: 1px solid rgba(200, 50, 50, 0.24) !important;
+  --n-border-hover: 1px solid rgba(200, 50, 50, 0.42) !important;
+  --n-border-pressed: 1px solid rgba(200, 50, 50, 0.42) !important;
+  --n-border-focus: 1px solid rgba(200, 50, 50, 0.52) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
+.n-button.n-button--warning-type:not(.n-button--secondary):not(.n-button--tertiary):not(.n-button--quaternary):not(.n-button--ghost):not(.n-button--dashed):not(.n-button--text):not(.n-button--disabled):hover,
+.n-button.n-button--error-type:not(.n-button--secondary):not(.n-button--tertiary):not(.n-button--quaternary):not(.n-button--ghost):not(.n-button--dashed):not(.n-button--text):not(.n-button--disabled):hover {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 4px 14px rgba(200, 50, 50, 0.24);
+}
+
+.dark .n-button.n-button--warning-type:not(.n-button--secondary):not(.n-button--tertiary):not(.n-button--quaternary):not(.n-button--ghost):not(.n-button--dashed):not(.n-button--text),
 .dark .n-button.n-button--error-type:not(.n-button--secondary):not(.n-button--tertiary):not(.n-button--quaternary):not(.n-button--ghost):not(.n-button--dashed):not(.n-button--text) {
-  --n-color: #b91c1c !important;
-  --n-color-hover: #cf2626 !important;
-  --n-color-pressed: #991b1b !important;
-  --n-color-focus: #cf2626 !important;
+  --n-color: #b92b2b !important;
+  --n-color-hover: #cf3636 !important;
+  --n-color-pressed: #9a2222 !important;
+  --n-color-focus: #cf3636 !important;
   --n-text-color: #f4f4f5 !important;
   --n-text-color-hover: #ffffff !important;
   --n-text-color-pressed: #f4f4f5 !important;
   --n-text-color-focus: #ffffff !important;
   --n-border: 1px solid rgba(255, 255, 255, 0.08) !important;
   --n-border-hover: 1px solid rgba(248, 113, 113, 0.34) !important;
+  --n-border-pressed: 1px solid rgba(255, 255, 255, 0.08) !important;
+  --n-border-focus: 1px solid rgba(248, 113, 113, 0.42) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.dark .n-button.n-button--warning-type:not(.n-button--secondary):not(.n-button--tertiary):not(.n-button--quaternary):not(.n-button--ghost):not(.n-button--dashed):not(.n-button--text):not(.n-button--disabled):hover,
+.dark .n-button.n-button--error-type:not(.n-button--secondary):not(.n-button--tertiary):not(.n-button--quaternary):not(.n-button--ghost):not(.n-button--dashed):not(.n-button--text):not(.n-button--disabled):hover {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 4px 14px rgba(220, 38, 38, 0.28);
+}
+
+/* 全站警示/危险次级按钮（重置、覆盖导入、退出登录、删除等）统一为通透柔和红雾底 + 清晰暖红字 */
+.n-button.n-button--secondary.n-button--warning-type,
+.n-button.n-button--secondary.n-button--error-type {
+  --n-color: rgba(200, 50, 50, 0.10) !important;
+  --n-color-hover: rgba(200, 50, 50, 0.16) !important;
+  --n-color-pressed: rgba(200, 50, 50, 0.22) !important;
+  --n-color-focus: rgba(200, 50, 50, 0.16) !important;
+  --n-text-color: #c83232 !important;
+  --n-text-color-hover: #b42828 !important;
+  --n-text-color-pressed: #991b1b !important;
+  --n-text-color-focus: #b42828 !important;
+}
+
+.dark .n-button.n-button--secondary.n-button--warning-type,
+.dark .n-button.n-button--secondary.n-button--error-type {
+  --n-color: rgba(248, 113, 113, 0.14) !important;
+  --n-color-hover: rgba(248, 113, 113, 0.22) !important;
+  --n-color-pressed: rgba(248, 113, 113, 0.28) !important;
+  --n-color-focus: rgba(248, 113, 113, 0.22) !important;
+  --n-text-color: #f87171 !important;
+  --n-text-color-hover: #fca5a5 !important;
+  --n-text-color-pressed: #f87171 !important;
+  --n-text-color-focus: #fca5a5 !important;
 }
 
 .dark .n-button.n-button--success-type:not(.n-button--secondary):not(.n-button--tertiary):not(.n-button--quaternary):not(.n-button--ghost):not(.n-button--dashed):not(.n-button--text) {
@@ -590,14 +781,285 @@ body {
   font-size: 12.5px !important;
 }
 
+/* 全站弹出式下拉菜单、选择菜单、气泡与轻提示统一跟随控件背景色透明度 */
+.n-dropdown-menu {
+  --n-color: var(--sp-control-bg) !important;
+  --n-option-text-color: var(--sp-control-ink) !important;
+  --n-option-text-color-hover: var(--sp-control-ink) !important;
+  --n-prefix-color: var(--sp-control-ink) !important;
+  --n-suffix-color: var(--sp-control-ink-secondary) !important;
+  --n-option-color-hover: var(--sp-control-subtle) !important;
+  --n-divider-color: var(--sp-control-border) !important;
+  background-color: transparent !important;
+}
+
+/* 使用伪元素承载背景与毛玻璃，避免父菜单建立 Backdrop Root 导致嵌套二级子菜单毛玻璃失效 */
+.n-dropdown-menu::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  box-sizing: border-box;
+  border-radius: inherit;
+  border: 1px solid var(--sp-control-border);
+  background-color: var(--sp-control-bg);
+  backdrop-filter: var(--sp-floating-blur);
+  -webkit-backdrop-filter: var(--sp-floating-blur);
+  transition: background-color var(--sp-dur-fast) var(--sp-ease);
+}
+
+.n-dropdown-menu:not(:has(.sp-move-submenu:hover)):hover::before {
+  background-color: var(--sp-control-bg-hover);
+}
+
+/* 有弹层/下拉面板展开时，屏蔽页面其他区域悬停反馈并保持默认指针，仅保留当前弹层及同组工具栏可交互 */
+:root:has(body.sp-floating-open),
+body.sp-floating-open {
+  cursor: default !important;
+}
+
+body.sp-floating-open #app,
+body.sp-floating-open #app .sp-group-hover-actions,
+body.sp-floating-open .n-modal-container,
+body.sp-floating-open .n-modal-container .n-modal-mask,
+body.sp-floating-open .n-modal-container .n-modal-body-wrapper,
+body.sp-floating-open .n-modal-container .n-modal {
+  pointer-events: none !important;
+}
+
+body.sp-floating-open .sp-engine-popover,
+body.sp-floating-open .sp-engine-btn[aria-expanded="true"],
+body.sp-floating-open .n-base-selection--active {
+  pointer-events: auto !important;
+}
+
+body.sp-floating-open[data-sp-floating-active-group="topbar-tools"] [data-sp-floating-group="topbar-tools"],
+body.sp-floating-open[data-sp-floating-active-group="mobile-tools"] [data-sp-floating-group="mobile-tools"],
+body.sp-floating-open[data-sp-floating-active-group="login-tools"] [data-sp-floating-group="login-tools"] {
+  pointer-events: auto !important;
+}
+
+/* 右键菜单内联描述输入态：锁定全页面指针交互，鼠标移动/悬停不触发任何菜单项、子菜单或背景反馈 */
+body.sp-desc-editing {
+  cursor: default !important;
+}
+
+body.sp-desc-editing * {
+  pointer-events: none !important;
+}
+
+body.sp-desc-editing .sp-menu-desc-editor {
+  pointer-events: auto !important;
+  cursor: text !important;
+}
+
+body.sp-desc-editing .sp-menu-desc-action-btn.is-save {
+  pointer-events: auto !important;
+  cursor: pointer !important;
+}
+
+body.sp-desc-editing .sp-menu-desc-action-btn.is-save.is-disabled {
+  pointer-events: auto !important;
+  cursor: not-allowed !important;
+}
+
+body.sp-desc-editing .n-dropdown-menu::before,
+body.sp-desc-editing .n-dropdown-menu:not(:has(.sp-move-submenu:hover)):hover::before {
+  background-color: var(--sp-control-bg-hover);
+}
+
+body.sp-desc-editing .n-dropdown-menu .n-dropdown-option-body--pending::before {
+  background-color: transparent !important;
+}
+
+body.sp-desc-editing .sp-move-submenu {
+  display: none !important;
+}
+
+/* 可滚动的二级子菜单无下级子菜单，直接挂在本体避免滚动时伪元素背景露底 */
+.n-dropdown-menu.sp-move-submenu {
+  border: 1px solid var(--sp-control-border);
+  background-color: var(--sp-control-bg) !important;
+  backdrop-filter: var(--sp-floating-blur);
+  -webkit-backdrop-filter: var(--sp-floating-blur);
+}
+
+.n-dropdown-menu.sp-move-submenu:hover {
+  background-color: var(--sp-control-bg-hover) !important;
+}
+
+.n-dropdown-menu.sp-move-submenu::before {
+  display: none;
+}
+
+/* 全站下拉菜单与通用分隔线统一为 1px 锐利细线，下拉菜单两端保留 12px 安全边距不拉通 */
+.n-dropdown-menu .n-dropdown-divider {
+  height: 0 !important;
+  margin: 4px 12px !important;
+  border: 0 !important;
+  border-top: 1px solid var(--n-divider-color, var(--sp-control-border)) !important;
+  background-color: transparent !important;
+}
+
+/* 下拉菜单子菜单右侧箭头统一预留 10px 右安全边距，并与 24px 操作图标按钮垂直居中对齐 */
+.n-dropdown-menu .n-dropdown-option-body__suffix.n-dropdown-option-body__suffix--has-submenu {
+  width: 34px !important;
+  min-width: 34px !important;
+  padding: 0 10px 0 0 !important;
+  justify-content: center !important;
+  box-sizing: border-box !important;
+}
+
+.n-divider .n-divider__line {
+  height: 0 !important;
+  border: 0 !important;
+  border-top: 1px solid var(--n-color, var(--sp-border)) !important;
+  background-color: transparent !important;
+}
+
+@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 2dppx) {
+  .n-dropdown-menu .n-dropdown-divider,
+  .n-divider .n-divider__line {
+    transform: scaleY(0.5);
+    transform-origin: top center;
+  }
+}
+
+.n-base-select-menu {
+  --n-color: var(--sp-control-bg) !important;
+  --n-option-text-color: var(--sp-control-ink) !important;
+  --n-option-color-pending: var(--sp-control-subtle) !important;
+  --n-action-divider-color: var(--sp-control-border) !important;
+  border: 1px solid var(--sp-control-border);
+  background-color: var(--sp-control-bg) !important;
+  backdrop-filter: var(--sp-floating-blur);
+  -webkit-backdrop-filter: var(--sp-floating-blur);
+}
+
+.n-base-select-menu:hover {
+  --n-color: var(--sp-control-bg-hover) !important;
+  background-color: var(--sp-control-bg-hover) !important;
+}
+
+.n-popover:not(.n-popover--raw) {
+  --n-color: var(--sp-control-bg) !important;
+  --n-text-color: var(--sp-control-ink) !important;
+  --n-divider-color: var(--sp-control-border) !important;
+  border: 1px solid var(--sp-control-border) !important;
+  background-color: var(--sp-control-bg) !important;
+  color: var(--sp-control-ink) !important;
+  backdrop-filter: var(--sp-floating-blur);
+  -webkit-backdrop-filter: var(--sp-floating-blur);
+}
+
+.n-popover:not(.n-popover--raw):hover {
+  --n-color: var(--sp-control-bg-hover) !important;
+  background-color: var(--sp-control-bg-hover) !important;
+}
+
+.n-popover:not(.n-popover--raw) .n-popover-arrow-wrapper {
+  display: none;
+}
+
+.n-message,
+.n-notification {
+  --n-color: var(--sp-control-bg) !important;
+  --n-text-color: var(--sp-control-ink) !important;
+  border: 1px solid var(--sp-control-border) !important;
+  background-color: var(--sp-control-bg) !important;
+  color: var(--sp-control-ink) !important;
+  backdrop-filter: var(--sp-floating-blur);
+  -webkit-backdrop-filter: var(--sp-floating-blur);
+}
+
+.n-message:hover,
+.n-notification:hover {
+  --n-color: var(--sp-control-bg-hover) !important;
+  background-color: var(--sp-control-bg-hover) !important;
+}
+
 .n-tooltip.n-popover {
   padding: 7px 14px !important;
   border-radius: var(--sp-ui-radius-sm) !important;
   border: 1px solid var(--sp-tooltip-border) !important;
   background-color: var(--sp-tooltip-bg) !important;
   color: var(--sp-tooltip-ink) !important;
-  backdrop-filter: blur(14px);
+  backdrop-filter: var(--sp-floating-blur);
+  -webkit-backdrop-filter: var(--sp-floating-blur);
   box-shadow: var(--sp-shadow-md) !important;
+}
+
+.n-tooltip.n-popover:hover {
+  background-color: var(--sp-control-bg-hover) !important;
+}
+
+@media (hover: none) {
+  .n-dropdown-menu:not(:has(.sp-move-submenu:hover)):hover::before {
+    background-color: var(--sp-control-bg);
+  }
+
+  .n-dropdown-menu.sp-move-submenu:hover,
+  .n-base-select-menu:hover,
+  .n-popover:not(.n-popover--raw):hover,
+  .n-message:hover,
+  .n-notification:hover {
+    --n-color: var(--sp-control-bg) !important;
+    background-color: var(--sp-control-bg) !important;
+  }
+
+  .n-tooltip.n-popover:hover {
+    background-color: var(--sp-tooltip-bg) !important;
+  }
+}
+
+/* 弹窗与登录卡片上的浮层背后是同主题表面，保持用户设置透明度同时使用主题前景色避免反色失读 */
+body:has(.n-modal-mask) .n-dropdown-menu,
+body:has(.sp-login-page) .n-dropdown-menu {
+  --n-option-text-color: var(--sp-ink) !important;
+  --n-option-text-color-hover: var(--sp-ink) !important;
+  --n-prefix-color: var(--sp-ink) !important;
+  --n-suffix-color: var(--sp-ink-secondary) !important;
+  --n-option-color-hover: var(--sp-subtle) !important;
+  --n-divider-color: var(--sp-border) !important;
+}
+
+body:has(.n-modal-mask) .n-dropdown-menu::before,
+body:has(.sp-login-page) .n-dropdown-menu::before,
+body:has(.n-modal-mask) .n-dropdown-menu.sp-move-submenu,
+body:has(.sp-login-page) .n-dropdown-menu.sp-move-submenu {
+  border-color: var(--sp-border);
+}
+
+body:has(.n-modal-mask) .n-base-select-menu,
+body:has(.sp-login-page) .n-base-select-menu {
+  --n-option-text-color: var(--sp-ink) !important;
+  --n-option-color-pending: var(--sp-subtle) !important;
+  --n-action-divider-color: var(--sp-border) !important;
+  border-color: var(--sp-border);
+}
+
+body:has(.n-modal-mask) .n-popover:not(.n-popover--raw),
+body:has(.sp-login-page) .n-popover:not(.n-popover--raw) {
+  --n-text-color: var(--sp-ink) !important;
+  --n-divider-color: var(--sp-border) !important;
+  color: var(--sp-ink) !important;
+  border-color: var(--sp-border) !important;
+}
+
+body:has(.n-modal-mask) .n-message,
+body:has(.sp-login-page) .n-message,
+body:has(.n-modal-mask) .n-notification,
+body:has(.sp-login-page) .n-notification {
+  --n-text-color: var(--sp-ink) !important;
+  color: var(--sp-ink) !important;
+  border-color: var(--sp-border) !important;
+}
+
+body:has(.n-modal-mask) .sp-global-tooltip-inner,
+body:has(.sp-login-page) .sp-global-tooltip-inner {
+  color: var(--sp-ink);
+  border-color: var(--sp-border);
 }
 
 /* 修复 Naive UI 图片预览底部工具栏在 Tailwind border-box 下图标向右溢出导致关闭按钮贴边问题 */
@@ -618,11 +1080,30 @@ body {
   background-color: rgba(255, 255, 255, 0.14);
 }
 
-/* 仅对不支持标准 scrollbar-color 的旧版 WebKit 浏览器提供全局滚动条回退，避免与标准属性冲突 */
-@supports not (scrollbar-color: auto) {
+/* 全局滚动条统一视觉与槽位预留：
+   - Chromium / WebKit 桌面端使用透明轨道圆角滚动条，配合 scrollbar-gutter: stable
+     在 macOS（含覆盖滚动条模式）与 Windows/Linux 下均稳定预留固定滚动条槽位，消除内容跳动与遮挡；
+   - Firefox（不支持 ::-webkit-scrollbar）使用标准 scrollbar-color + scrollbar-gutter: stable；
+   - 移动端/纯触屏保持系统原生覆盖滚动条，不额外占用窄屏宽度。 */
+@supports (scrollbar-color: auto) and (not selector(::-webkit-scrollbar)) {
+  :root {
+    scrollbar-color: var(--sp-scrollbar-thumb) transparent;
+  }
+
+  .show-native-scrollbar {
+    scrollbar-width: auto;
+    scrollbar-color: var(--sp-scrollbar-thumb) transparent;
+  }
+}
+
+@media (hover: hover), (any-pointer: fine) {
   ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
+    width: var(--sp-scrollbar-width, 10px);
+    height: var(--sp-scrollbar-width, 10px);
+    background-color: transparent;
+  }
+
+  ::-webkit-scrollbar-track {
     background-color: transparent;
   }
 
@@ -637,6 +1118,25 @@ body {
     background-color: var(--sp-scrollbar-thumb-hover);
     background-clip: content-box;
   }
+
+  ::-webkit-scrollbar-corner {
+    background-color: transparent;
+  }
+}
+
+.show-native-scrollbar {
+  scrollbar-gutter: stable;
+}
+
+.hide-native-scrollbar {
+  scrollbar-width: none;
+  scrollbar-gutter: auto;
+}
+
+.hide-native-scrollbar::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
 }
 
 /* Checkerboard background for transparent icon preview */

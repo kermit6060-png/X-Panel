@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO="kermit6060-png/X-Panel"
-APP_NAME="xqu-panel"
+REPO="liandu2024/AnGe-Panel"
+APP_NAME="ange-panel"
 INSTALL_DIR="/opt/${APP_NAME}"
 SERVICE_FILE="/etc/systemd/system/${APP_NAME}.service"
 
@@ -61,7 +61,7 @@ sudo chown -R "$APP_NAME":"$APP_NAME" "$INSTALL_DIR"
 echo "[5/6] Installing systemd service..."
 sudo tee "$SERVICE_FILE" >/dev/null <<EOF
 [Unit]
-Description=X-Panel
+Description=AnGe-Panel
 After=network-online.target
 Wants=network-online.target
 

@@ -1,4 +1,5 @@
 import { BRIDGE_CHANNEL, BRIDGE_VERSION } from '@/shared/types'
+import { sanitizeExtensionSlogan } from '@/shared/slogan'
 
 const AUTH_KEY = 'AUTH_TOKEN'
 const APP_SETTING_KEY = 'appSetting'
@@ -7,11 +8,13 @@ const PANEL_STORAGE_KEY = 'panelStorage'
 interface LocalAuthSnapshot {
   token: string
   username: string
+  role?: number
 }
 
 interface LocalAppSettingSnapshot {
   theme: 'system' | 'light' | 'dark'
   language: 'system' | 'zh-CN' | 'zh-TW' | 'en-US'
+  extensionSlogan: string
 }
 
 interface LocalRadiusSnapshot {
@@ -26,7 +29,7 @@ function readLegacyLocalAuth(): LocalAuthSnapshot | null {
       return null
     const parsed = JSON.parse(raw) as {
       expire?: number | null
-      data?: { token?: string; userInfo?: { name?: string; username?: string } }
+      data?: { token?: string; userInfo?: { name?: string; username?: string; role?: number } }
     }
     if (!parsed || typeof parsed !== 'object')
       return null
@@ -39,6 +42,7 @@ function readLegacyLocalAuth(): LocalAuthSnapshot | null {
     return {
       token,
       username: String(userInfo?.name || userInfo?.username || ''),
+      role: typeof userInfo?.role === 'number' && Number.isFinite(userInfo.role) ? userInfo.role : undefined,
     }
   }
   catch {
@@ -50,11 +54,12 @@ function readLocalAppSetting(): LocalAppSettingSnapshot {
   try {
     const raw = window.localStorage.getItem(APP_SETTING_KEY)
     if (!raw)
-      return { theme: 'system', language: 'system' }
+      return { theme: 'system', language: 'system', extensionSlogan: '' }
     const parsed = JSON.parse(raw) as {
-      data?: { theme?: string; language?: string }
+      data?: { theme?: string; language?: string; extensionSlogan?: unknown }
       theme?: string
       language?: string
+      extensionSlogan?: unknown
     }
     const data = parsed?.data && typeof parsed.data === 'object' ? parsed.data : parsed
     const rawTheme = data?.theme
@@ -62,10 +67,11 @@ function readLocalAppSetting(): LocalAppSettingSnapshot {
     return {
       theme: rawTheme === 'light' || rawTheme === 'dark' ? rawTheme : 'system',
       language: rawLang === 'zh-CN' || rawLang === 'zh-TW' || rawLang === 'en-US' ? rawLang : 'system',
+      extensionSlogan: sanitizeExtensionSlogan(data?.extensionSlogan),
     }
   }
   catch {
-    return { theme: 'system', language: 'system' }
+    return { theme: 'system', language: 'system', extensionSlogan: '' }
   }
 }
 
@@ -94,7 +100,7 @@ function readLocalPanelRadius(): LocalRadiusSnapshot {
 }
 
 function isCandidateAnGePanelPage(): boolean {
-  if (document.querySelector('meta[name="x-panel-app"]'))
+  if (document.querySelector('meta[name="ange-panel-app"]'))
     return true
   if (document.getElementById('app') && readLegacyLocalAuth() !== null)
     return true
@@ -122,9 +128,15 @@ function isExtensionContextValid(): boolean {
   }
 }
 
+const CONTENT_BRIDGE_GUARD = '__ANGE_PANEL_CONTENT_BRIDGE_ACTIVE__'
+
 function initBridge(): void {
   if (!isCandidateAnGePanelPage() || !isExtensionContextValid())
     return
+  const win = window as unknown as Record<string, unknown>
+  if (win[CONTENT_BRIDGE_GUARD])
+    return
+  win[CONTENT_BRIDGE_GUARD] = true
 
   let tornDown = false
 
@@ -141,6 +153,7 @@ function initBridge(): void {
     if (tornDown)
       return
     tornDown = true
+    delete win[CONTENT_BRIDGE_GUARD]
     window.removeEventListener('message', handleWindowMessage)
   }
 
@@ -249,10 +262,14 @@ function initBridge(): void {
           origin: window.location.origin,
           token,
           username,
+          role: typeof data.role === 'number' ? data.role : auth?.role,
           language: typeof data.language === 'string' ? data.language : appSetting.language,
           theme: typeof data.theme === 'string' ? data.theme : appSetting.theme,
           globalRadiusEnabled: typeof data.globalRadiusEnabled === 'boolean' ? data.globalRadiusEnabled : radiusSetting.globalRadiusEnabled,
           globalRadiusPx: typeof data.globalRadiusPx === 'number' ? data.globalRadiusPx : radiusSetting.globalRadiusPx,
+          extensionSlogan: typeof data.extensionSlogan === 'string'
+            ? sanitizeExtensionSlogan(data.extensionSlogan)
+            : appSetting.extensionSlogan,
         },
         (resp, runtimeError) => {
           if (runtimeError) {
@@ -283,6 +300,7 @@ function initBridge(): void {
     }
 
     if (data.type === 'ANGE_PANEL_SESSION' && typeof data.token === 'string' && data.token.trim()) {
+      const auth = readLegacyLocalAuth()
       const appSetting = readLocalAppSetting()
       const radiusSetting = readLocalPanelRadius()
       safeSendRuntimeMessage<{ connected?: boolean; isNewConnection?: boolean; switched?: boolean }>(
@@ -291,10 +309,14 @@ function initBridge(): void {
           origin: window.location.origin,
           token: data.token.trim(),
           username: typeof data.username === 'string' ? data.username : '',
+          role: typeof data.role === 'number' ? data.role : auth?.role,
           language: typeof data.language === 'string' ? data.language : appSetting.language,
           theme: typeof data.theme === 'string' ? data.theme : appSetting.theme,
           globalRadiusEnabled: typeof data.globalRadiusEnabled === 'boolean' ? data.globalRadiusEnabled : radiusSetting.globalRadiusEnabled,
           globalRadiusPx: typeof data.globalRadiusPx === 'number' ? data.globalRadiusPx : radiusSetting.globalRadiusPx,
+          extensionSlogan: typeof data.extensionSlogan === 'string'
+            ? sanitizeExtensionSlogan(data.extensionSlogan)
+            : appSetting.extensionSlogan,
         },
         (resp, runtimeError) => {
           if (runtimeError)
@@ -319,6 +341,7 @@ function initBridge(): void {
         language: typeof data.language === 'string' ? data.language : undefined,
         globalRadiusEnabled: typeof data.globalRadiusEnabled === 'boolean' ? data.globalRadiusEnabled : undefined,
         globalRadiusPx: typeof data.globalRadiusPx === 'number' ? data.globalRadiusPx : undefined,
+        extensionSlogan: typeof data.extensionSlogan === 'string' ? sanitizeExtensionSlogan(data.extensionSlogan) : undefined,
       })
       return
     }
@@ -353,10 +376,12 @@ function initBridge(): void {
               origin: window.location.origin,
               token: auth.token,
               username: auth.username,
+              role: auth.role,
               theme: app.theme,
               language: app.language,
               globalRadiusEnabled: radius.globalRadiusEnabled,
               globalRadiusPx: radius.globalRadiusPx,
+              extensionSlogan: app.extensionSlogan,
             })
           }
           else {
@@ -398,7 +423,7 @@ function initBridge(): void {
   postToPage({ type: 'ANGE_EXT_READY', version: getExtensionVersion() })
   postToPage({ type: 'ANGE_EXT_PROBE' })
 
-  // 兼容尚未升级的老版 X-Panel
+  // 兼容尚未升级的老版 AnGe-Panel
   const legacyAuth = readLegacyLocalAuth()
   if (legacyAuth && !document.querySelector('script[src*="extension-bridge.js"]')) {
     const appSetting = readLocalAppSetting()
@@ -408,10 +433,12 @@ function initBridge(): void {
       origin: window.location.origin,
       token: legacyAuth.token,
       username: legacyAuth.username,
+      role: legacyAuth.role,
       theme: appSetting.theme,
       language: appSetting.language,
       globalRadiusEnabled: radiusSetting.globalRadiusEnabled,
       globalRadiusPx: radiusSetting.globalRadiusPx,
+      extensionSlogan: appSetting.extensionSlogan,
     })
   }
 }

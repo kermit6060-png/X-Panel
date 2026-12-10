@@ -2,20 +2,21 @@
 import type { FormInst, FormItemInst, FormRules, InputInst } from 'naive-ui'
 import { NButton, NForm, NFormItem, NInput, useDialog, useMessage } from 'naive-ui'
 import { computed, nextTick, ref, watch } from 'vue'
-import { useAppStore, useAuthStore, usePanelState, useUserStore } from '@/store'
-import { logout } from '@/api'
+import { useAuthStore } from '@/store'
 import { SvgIcon } from '@/components/common'
 import { updateInfo, updatePassword } from '@/api/system/user'
-import { isImeComposing, updateLocalUserInfo } from '@/utils/cmn'
+import { isImeComposing, logoutAccountSession, updateLocalUserInfo } from '@/utils/cmn'
 import { isApiErrorNotified } from '@/utils/request/apiMessage'
 import { t } from '@/locales'
 
-const userStore = useUserStore()
 const authStore = useAuthStore()
-const appStore = useAppStore()
-const panelState = usePanelState()
 const ms = useMessage()
 const dialog = useDialog()
+
+const isAdminRole = computed(() => authStore.userInfo?.role === 1)
+const currentUserRoleText = computed(() =>
+  isAdminRole.value ? t('common.role.admin') : t('common.role.regularUser'),
+)
 
 const nickName = ref(authStore.userInfo?.name || '')
 const isEditNickNameStatus = ref(false)
@@ -31,6 +32,7 @@ const confirmPasswordItemRef = ref<FormItemInst | null>(null)
 const passwordMismatchShake = ref(false)
 const oldPasswordServerError = ref('')
 const updatingPassword = ref(false)
+const loggingOut = ref(false)
 
 function triggerPasswordMismatchShake() {
   passwordMismatchShake.value = false
@@ -152,19 +154,21 @@ function cancelEditNickName() {
 }
 
 async function logoutApi() {
+  if (loggingOut.value)
+    return
+  loggingOut.value = true
   try {
-    await logout()
-  }
-  catch {
-    // 即使接口失败也清理本地会话
+    const key = authStore.currentAccount?.key || ''
+    const res = await logoutAccountSession(key)
+    if (!res.reloaded && (res.wasActive || res.removed)) {
+      if (res.nextAction === 'switched' && res.nextAccountName)
+        ms.success(t('panelHome.switchedAccountToast', { name: res.nextAccountName }))
+      else
+        ms.success(t('settingUserInfo.logoutSuccess'))
+    }
   }
   finally {
-    userStore.resetUserInfo()
-    authStore.removeToken()
-    panelState.removeState()
-    appStore.removeToken()
-    ms.success(t('settingUserInfo.logoutSuccess'))
-    location.reload()
+    loggingOut.value = false
   }
 }
 
@@ -279,6 +283,8 @@ function handlePasswordEnter(e: KeyboardEvent) {
 }
 
 function handleLogout() {
+  if (loggingOut.value)
+    return
   dialog.warning({
     title: t('common.warning'),
     content: t('settingUserInfo.confirmLogoutText'),
@@ -300,8 +306,13 @@ function handleLogout() {
           <div class="sp-ui-label">
             {{ $t('common.username') }}
           </div>
-          <div class="sp-ui-value font-mono-tabular">
-            {{ authStore.userInfo?.username }}
+          <div class="sp-ui-account-row">
+            <span class="sp-ui-value font-mono-tabular">
+              {{ authStore.userInfo?.username }}
+            </span>
+            <span class="sp-ui-role-pill" :class="{ 'is-admin': isAdminRole }">
+              {{ currentUserRoleText }}
+            </span>
           </div>
         </div>
       </div>
@@ -411,7 +422,7 @@ function handleLogout() {
         {{ $t('settingUserInfo.updatePassword') }}
       </NButton>
 
-      <NButton size="small" secondary type="error" @click="handleLogout">
+      <NButton size="small" secondary type="error" :loading="loggingOut" :disabled="loggingOut" @click="handleLogout">
         <template #icon>
           <SvgIcon icon="lucide:log-out" />
         </template>
@@ -458,6 +469,34 @@ function handleLogout() {
   font-size: 13.5px;
   line-height: 1.45;
   color: var(--sp-ink-secondary);
+}
+
+.sp-ui-account-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  flex-wrap: wrap;
+}
+
+.sp-ui-role-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 21px;
+  padding: 0 8px;
+  border-radius: var(--sp-ui-radius-pill);
+  background-color: var(--sp-subtle);
+  color: var(--sp-ink-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sp-ui-role-pill.is-admin {
+  background-color: var(--sp-accent-tint);
+  color: var(--sp-accent);
 }
 
 .sp-ui-password-section {

@@ -12,13 +12,17 @@ export interface LoginAppearance {
   globalRadiusEnabled: boolean
   globalRadiusPx: number
   controlBgOpacity: number
+  controlBgHoverOpacity?: number
 }
 
 export interface LoginConfigResponse {
   loginCaptcha?: boolean
   register?: boolean
   publicVisitEnabled?: boolean
+  multiAccountSwitch?: boolean
   loginAppearance?: LoginAppearance
+  panelSlogan?: string
+  extensionSlogan?: string
 }
 
 export function getLoginConfig<T = LoginConfigResponse>() {
@@ -34,9 +38,10 @@ export function login<T>(data: Login.LoginReqest) {
   })
 }
 
-export function logout<T>() {
+export function logout<T>(tokenOverride?: string) {
   return post<T>({
     url: '/logout',
+    headers: tokenOverride ? { token: tokenOverride } : undefined,
   })
 }
 

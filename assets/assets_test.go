@@ -12,7 +12,7 @@ func TestAssetReadEmbeddedFiles(t *testing.T) {
 	}
 
 	confBytes, err := Asset("assets/conf.example.ini")
-	if err != nil || !strings.Contains(string(confBytes), "http_port=3006") || !strings.Contains(string(confBytes), "http_host") {
+	if err != nil || !strings.Contains(string(confBytes), "http_port=3005") || !strings.Contains(string(confBytes), "http_host") {
 		t.Fatalf("expected up-to-date assets/conf.example.ini with http_host, err=%v", err)
 	}
 
