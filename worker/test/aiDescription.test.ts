@@ -61,7 +61,7 @@ describe('panel item generateDescription', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  test('workers-ai Gemma 4：OpenAI 式 choices 形状也要能解析（2026-12-11 实测未返回描述的根因）', async () => {
+  test('workers-ai Gemma 4：REST 返回是 result.choices（2026-12-11 调试 Worker 原样回显的真实形状）', async () => {
     const env = createTestEnv()
     const app = createTestApp()
     const token = await adminToken(app, env)
@@ -77,8 +77,42 @@ describe('panel item generateDescription', () => {
         },
       },
     })
-    // Gemma 4 不返回 result.response，返回 choices[0].message.content；
-    // 只读 result.response 会误报“Workers AI 未返回描述”。
+    // Gemma 4 走 REST /ai/run/ 时，choices 包在 result 里（chat.completion），
+    // 不是顶层 choices，也不是 result.response；只读后两种会误报“未返回描述”。
+    const fetchMock = vi.fn(async () => jsonResponse({
+      result: {
+        object: 'chat.completion',
+        choices: [{ message: { content: '  Gemma 生成的描述  ' }, finish_reason: 'stop' }],
+      },
+      success: true,
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await callApi(app, env, '/api/panel/item/generateDescription', {
+      token,
+      body: { url: 'https://example.com', title: 'Example' },
+    })
+    expect(res.json.code).toBe(0)
+    expect(res.json.data.description).toBe('Gemma 生成的描述')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  test('workers-ai：顶层 choices 形状也要能解析', async () => {
+    const env = createTestEnv()
+    const app = createTestApp()
+    const token = await adminToken(app, env)
+    await callApi(app, env, '/api/system/moduleConfig/save', {
+      token,
+      body: {
+        name: 'aiConfig',
+        value: {
+          provider: 'workers-ai',
+          apiKey: 'test-token',
+          baseUrl: 'https://api.cloudflare.com/client/v4/accounts/acct123/ai/run/@cf/google/gemma-4-26b-a4b-it',
+          model: '@cf/google/gemma-4-26b-a4b-it',
+        },
+      },
+    })
     const fetchMock = vi.fn(async () => jsonResponse({ choices: [{ message: { content: '  Gemma 生成的描述  ' } }] }))
     vi.stubGlobal('fetch', fetchMock)
 

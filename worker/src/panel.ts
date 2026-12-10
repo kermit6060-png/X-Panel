@@ -551,15 +551,21 @@ async function callWorkersAI(config: AIConfig, prompt: string): Promise<string> 
   if (!resp.ok)
     throw new Error(`Workers AI 返回错误: ${resp.status}`)
   const data = await resp.json() as {
-    result?: { response?: string }
+    result?: { response?: string, choices?: Array<{ message?: { content?: string } }> } | string
     choices?: Array<{ message?: { content?: string } }>
   }
-  // Gemma 4 不走 result.response，走 OpenAI 式 choices[0].message.content；
-  // 其他模型（如 Llama）走 result.response。两种都取，哪个有取哪个。
-  // 否则 Gemma 4 每次都因 response 为空报“Workers AI 未返回描述”
-  // （2026-12-11 实测：关思考后不再超时，但返回为空）。
-  const text = data.choices?.[0]?.message?.content?.trim()
-    || data.result?.response?.trim()
+  // Workers AI 的返回形状因模型而异，实测三种都要取（2026-12-11 调试 Worker 原样回显）：
+  // - Llama 等：result.response
+  // - Gemma 4 走 REST /ai/run/：result.choices[0].message.content（result 里包着
+  //   OpenAI 式 chat.completion，含 choices/usage；不是顶层 choices，也不是 response）
+  // - 绑定 env.AI.run 式：顶层 choices[0].message.content
+  // 只读其中一种都会误报“Workers AI 未返回描述”。
+  const result = data.result
+  const text = (typeof result === 'string' ? result.trim() : '')
+    || (typeof result === 'object' && result
+      ? (result.choices?.[0]?.message?.content?.trim() || result.response?.trim() || '')
+      : '')
+    || data.choices?.[0]?.message?.content?.trim()
     || ''
   if (!text)
     throw new Error('Workers AI 未返回描述')
