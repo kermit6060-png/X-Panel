@@ -7,7 +7,7 @@ import { useAppStore, useAuthStore, usePanelState, useUserStore } from '@/store'
 import { router } from '@/router'
 import i18n, { t } from '@/locales'
 import { languageOptions } from '@/utils/defaultData'
-import { clearCrossAccountLocalCache, getAccountDisplayName, isImeComposing, resetMobileViewportScale, setTitle, toSafeCssUrl } from '@/utils/cmn'
+import { clearCrossAccountLocalCache, getAccountDisplayName, isImeComposing, resetMobileViewportScale, toSafeCssUrl } from '@/utils/cmn'
 import { isApiErrorNotified } from '@/utils/request/apiMessage'
 import {
   renderCheckIcon,
@@ -353,7 +353,6 @@ function handleContinueAsActiveAccount() {
 }
 
 onMounted(() => {
-  setTitle()
   getLoginConfig().then((res) => {
     if (res.code === 0 && res.data) {
       authStore.setPublicVisitEnabled(Boolean(res.data.publicVisitEnabled))
