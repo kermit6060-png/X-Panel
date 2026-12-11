@@ -665,7 +665,7 @@ onMounted(() => {
       <footer class="sp-login-footer">
         <span>Powered by</span>
         <a
-          href="https://github.com/kermit6060-png/xqu-panel"
+          href="https://github.com/kermit6060-png/X-Panel"
           target="_blank"
           rel="noopener noreferrer"
           class="sp-login-link"

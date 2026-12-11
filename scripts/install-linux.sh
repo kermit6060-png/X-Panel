@@ -1,21 +1,21 @@
 #!/bin/sh
 set -eu
 
-# AnGe-Panel Linux 一键安装 / 升级 / 修改端口 / 卸载脚本
+# X-Panel Linux 一键安装 / 升级 / 修改端口 / 卸载脚本
 # 支持 systemd (Ubuntu/Debian/CentOS/Rocky/Fedora/Arch/Armbian/飞牛/PVE 等) 与 OpenRC (Alpine)
 # 用法示例:
-#   curl -fsSL https://raw.githubusercontent.com/liandu2024/AnGe-Panel/main/scripts/install-linux.sh | sudo sh
-#   curl -fsSL https://raw.githubusercontent.com/liandu2024/AnGe-Panel/main/scripts/install-linux.sh | sudo sh -s -- --port 8080 --data-dir /opt/ange-panel
+#   curl -fsSL https://raw.githubusercontent.com/kermit6060-png/X-Panel/main/scripts/install-linux.sh | sudo sh
+#   curl -fsSL https://raw.githubusercontent.com/kermit6060-png/X-Panel/main/scripts/install-linux.sh | sudo sh -s -- --port 8080 --data-dir /opt/x-panel
 #   sudo sh install-linux.sh --set-port 8888
 #   sudo sh install-linux.sh --upgrade
 #   sudo sh install-linux.sh --uninstall
 
-REPO="${ANGE_REPO:-liandu2024/AnGe-Panel}"
+REPO="${ANGE_REPO:-kermit6060-png/X-Panel}"
 GH_PROXY="${GH_PROXY:-}"
-BIN_PATH="/usr/local/bin/ange-panel"
-ENV_FILE="/etc/default/ange-panel"
-SYSTEMD_UNIT="/etc/systemd/system/ange-panel.service"
-OPENRC_INIT="/etc/init.d/ange-panel"
+BIN_PATH="/usr/local/bin/x-panel"
+ENV_FILE="/etc/default/x-panel"
+SYSTEMD_UNIT="/etc/systemd/system/x-panel.service"
+OPENRC_INIT="/etc/init.d/x-panel"
 
 ACTION="install"
 PORT=""
@@ -28,13 +28,13 @@ PURGE=0
 PORT_EXPLICIT=0
 DATA_DIR_EXPLICIT=0
 
-log_info() { printf '[AnGe-Panel] %s\n' "$*"; }
-log_warn() { printf '[AnGe-Panel][WARN] %s\n' "$*" >&2; }
-log_err()  { printf '[AnGe-Panel][ERROR] %s\n' "$*" >&2; }
+log_info() { printf '[X-Panel] %s\n' "$*"; }
+log_warn() { printf '[X-Panel][WARN] %s\n' "$*" >&2; }
+log_err()  { printf '[X-Panel][ERROR] %s\n' "$*" >&2; }
 
 usage() {
 	cat <<'EOF'
-AnGe-Panel Linux Installer & Manager
+X-Panel Linux Installer & Manager
 
 Usage:
   install-linux.sh [OPTIONS]
@@ -48,10 +48,10 @@ Actions (default: install):
 Options:
   --port <port>             Custom HTTP listen port (default: 3005)
   --host <addr>             Custom bind host (default: empty, listens on all interfaces)
-  --data-dir <dir>          Data directory (default: /opt/ange-panel)
+  --data-dir <dir>          Data directory (default: /opt/x-panel)
   --version <ver|latest>    Release tag/version to install (default: latest)
   --gh-proxy <url>          Optional GitHub mirror prefix (or set GH_PROXY env)
-  --local-bin <path>        Install from a local prebuilt ange-panel binary
+  --local-bin <path>        Install from a local prebuilt x-panel binary
   --non-interactive         Disable interactive prompts
   -h, --help                Show this help
 EOF
@@ -164,9 +164,9 @@ load_existing_env() {
 		while IFS='=' read -r k v; do
 			case "$k" in
 				''|\#*) continue ;;
-				ANGE_PORT)     [ -n "$PORT" ]     || PORT="$v" ;;
-				ANGE_HOST)     [ -n "$HOST" ]     || HOST="$v" ;;
-				ANGE_DATA_DIR) [ -n "$DATA_DIR" ] || DATA_DIR="$v" ;;
+				X_PANEL_PORT)     [ -n "$PORT" ]     || PORT="$v" ;;
+				X_PANEL_HOST)     [ -n "$HOST" ]     || HOST="$v" ;;
+				X_PANEL_DATA_DIR) [ -n "$DATA_DIR" ] || DATA_DIR="$v" ;;
 			esac
 		done < "$ENV_FILE"
 	fi
@@ -189,13 +189,13 @@ resolve_version() {
 write_env_file() {
 	mkdir -p "$(dirname "$ENV_FILE")"
 	cat > "$ENV_FILE" <<EOF
-# AnGe-Panel 运行环境配置
-# 修改后执行: systemctl restart ange-panel (或 rc-service ange-panel restart)
-# 若希望改由 ${DATA_DIR}/conf/conf.ini 中的 http_port 控制端口，将下方 ANGE_PORT 留空即可。
-ANGE_DATA_DIR=${DATA_DIR}
-ANGE_PORT=${PORT}
-ANGE_HOST=${HOST}
-ANGE_LOG_FILE=false
+# X-Panel 运行环境配置
+# 修改后执行: systemctl restart x-panel (或 rc-service x-panel restart)
+# 若希望改由 ${DATA_DIR}/conf/conf.ini 中的 http_port 控制端口，将下方 X_PANEL_PORT 留空即可。
+X_PANEL_DATA_DIR=${DATA_DIR}
+X_PANEL_PORT=${PORT}
+X_PANEL_HOST=${HOST}
+X_PANEL_LOG_FILE=false
 EOF
 	chmod 0644 "$ENV_FILE"
 }
@@ -216,15 +216,15 @@ install_service_files() {
 		systemd)
 			cat > "$SYSTEMD_UNIT" <<EOF
 [Unit]
-Description=AnGe-Panel - Modern Website Navigation & Bookmarks Panel
+Description=X-Panel - Modern Website Navigation & Bookmarks Panel
 Documentation=https://github.com/${REPO}
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-Environment="ANGE_DATA_DIR=${DATA_DIR}"
-Environment="ANGE_LOG_FILE=false"
+Environment="X_PANEL_DATA_DIR=${DATA_DIR}"
+Environment="X_PANEL_LOG_FILE=false"
 EnvironmentFile=-${ENV_FILE}
 ExecStart=${BIN_PATH}
 Restart=on-failure
@@ -238,20 +238,20 @@ WantedBy=multi-user.target
 EOF
 			chmod 0644 "$SYSTEMD_UNIT"
 			systemctl daemon-reload
-			systemctl enable ange-panel >/dev/null 2>&1 || true
-			systemctl restart ange-panel
+			systemctl enable x-panel >/dev/null 2>&1 || true
+			systemctl restart x-panel
 			;;
 		openrc)
 			cat > "$OPENRC_INIT" <<EOF
 #!/sbin/openrc-run
 
-name="ange-panel"
-description="AnGe-Panel Web Navigation & Bookmarks Panel"
+name="x-panel"
+description="X-Panel Web Navigation & Bookmarks Panel"
 command="${BIN_PATH}"
 command_background="yes"
 pidfile="/run/\${RC_SVCNAME}.pid"
-output_logger="logger -t ange-panel"
-error_logger="logger -t ange-panel -p daemon.err"
+output_logger="logger -t x-panel"
+error_logger="logger -t x-panel -p daemon.err"
 
 depend() {
 	need net
@@ -264,12 +264,12 @@ start_pre() {
 		. "${ENV_FILE}"
 		set +a
 	fi
-	checkpath -d -m 0755 "\${ANGE_DATA_DIR:-/opt/ange-panel}"
+	checkpath -d -m 0755 "\${X_PANEL_DATA_DIR:-/opt/x-panel}"
 }
 EOF
 			chmod 0755 "$OPENRC_INIT"
-			rc-update add ange-panel default >/dev/null 2>&1 || true
-			rc-service ange-panel restart
+			rc-update add x-panel default >/dev/null 2>&1 || true
+			rc-service x-panel restart
 			;;
 		*)
 			log_warn "未检测到 systemd 或 OpenRC，已安装二进制至 ${BIN_PATH}，可手动运行："
@@ -282,13 +282,13 @@ restart_service() {
 	init_sys="$(detect_init_system)"
 	case "$init_sys" in
 		systemd)
-			systemctl restart ange-panel
+			systemctl restart x-panel
 			;;
 		openrc)
-			rc-service ange-panel restart
+			rc-service x-panel restart
 			;;
 		*)
-			log_warn "未检测到 systemd/OpenRC，请手动重启 AnGe-Panel 进程以应用新配置。"
+			log_warn "未检测到 systemd/OpenRC，请手动重启 X-Panel 进程以应用新配置。"
 			;;
 	esac
 }
@@ -316,13 +316,13 @@ install_binary() {
 	arch="$(detect_arch)"
 	ver="$(resolve_version)"
 	proxy_prefix="$(normalize_proxy "$GH_PROXY")"
-	tarball="ange-panel_${ver}_linux_${arch}.tar.gz"
+	tarball="x-panel_${ver}_linux_${arch}.tar.gz"
 	base_url="${proxy_prefix}https://github.com/${REPO}/releases/download/v${ver}"
 
 	tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/ange-install.XXXXXX")"
-	trap 'rm -f "${tmp_dir}/ange-panel" "${tmp_dir}/${tarball}" "${tmp_dir}/SHA256SUMS.txt" 2>/dev/null || true; rmdir "${tmp_dir}" 2>/dev/null || true' EXIT
+	trap 'rm -f "${tmp_dir}/x-panel" "${tmp_dir}/${tarball}" "${tmp_dir}/SHA256SUMS.txt" 2>/dev/null || true; rmdir "${tmp_dir}" 2>/dev/null || true' EXIT
 
-	log_info "正在下载 AnGe-Panel v${ver} (linux/${arch})..."
+	log_info "正在下载 X-Panel v${ver} (linux/${arch})..."
 	http_download "${base_url}/${tarball}" "${tmp_dir}/${tarball}"
 
 	if http_download "${base_url}/SHA256SUMS.txt" "${tmp_dir}/SHA256SUMS.txt" 2>/dev/null; then
@@ -336,16 +336,16 @@ install_binary() {
 	fi
 
 	tar -xzf "${tmp_dir}/${tarball}" -C "$tmp_dir"
-	if [ ! -f "${tmp_dir}/ange-panel" ]; then
-		log_err "压缩包中未找到 ange-panel 可执行文件。"
+	if [ ! -f "${tmp_dir}/x-panel" ]; then
+		log_err "压缩包中未找到 x-panel 可执行文件。"
 		exit 1
 	fi
 
 	mkdir -p "$(dirname "$BIN_PATH")"
-	mv -f "${tmp_dir}/ange-panel" "${BIN_PATH}.tmp"
+	mv -f "${tmp_dir}/x-panel" "${BIN_PATH}.tmp"
 	chmod 0755 "${BIN_PATH}.tmp"
 	mv -f "${BIN_PATH}.tmp" "$BIN_PATH"
-	log_info "已安装 AnGe-Panel v${ver} 至 ${BIN_PATH}"
+	log_info "已安装 X-Panel v${ver} 至 ${BIN_PATH}"
 }
 
 prompt_if_interactive() {
@@ -358,7 +358,7 @@ prompt_if_interactive() {
 		[ -n "${input_port:-}" ] && PORT="$input_port"
 	fi
 	if [ "$DATA_DIR_EXPLICIT" -eq 0 ]; then
-		printf '请输入数据存储目录 [默认 %s]: ' "${DATA_DIR:-/opt/ange-panel}"
+		printf '请输入数据存储目录 [默认 %s]: ' "${DATA_DIR:-/opt/x-panel}"
 		read -r input_dir || true
 		[ -n "${input_dir:-}" ] && DATA_DIR="$input_dir"
 	fi
@@ -387,18 +387,18 @@ require_root
 case "$ACTION" in
 	uninstall)
 		load_existing_env
-		DATA_DIR="${DATA_DIR:-/opt/ange-panel}"
+		DATA_DIR="${DATA_DIR:-/opt/x-panel}"
 		init_sys="$(detect_init_system)"
 		case "$init_sys" in
 			systemd)
-				systemctl stop ange-panel 2>/dev/null || true
-				systemctl disable ange-panel 2>/dev/null || true
+				systemctl stop x-panel 2>/dev/null || true
+				systemctl disable x-panel 2>/dev/null || true
 				rm -f "$SYSTEMD_UNIT"
 				systemctl daemon-reload 2>/dev/null || true
 				;;
 			openrc)
-				rc-service ange-panel stop 2>/dev/null || true
-				rc-update del ange-panel default 2>/dev/null || true
+				rc-service x-panel stop 2>/dev/null || true
+				rc-update del x-panel default 2>/dev/null || true
 				rm -f "$OPENRC_INIT"
 				;;
 		esac
@@ -410,7 +410,7 @@ case "$ACTION" in
 		else
 			log_info "已卸载服务与二进制，数据目录已保留: ${DATA_DIR}"
 		fi
-		log_info "AnGe-Panel 卸载完成。"
+		log_info "X-Panel 卸载完成。"
 		;;
 
 	set-port)
@@ -419,7 +419,7 @@ case "$ACTION" in
 			exit 1
 		fi
 		load_existing_env
-		DATA_DIR="${DATA_DIR:-/opt/ange-panel}"
+		DATA_DIR="${DATA_DIR:-/opt/x-panel}"
 		if is_port_in_use "$PORT"; then
 			log_warn "端口 ${PORT} 当前可能正被占用，请确认不与其他服务冲突。"
 		fi
@@ -434,7 +434,7 @@ case "$ACTION" in
 	upgrade)
 		load_existing_env
 		PORT="${PORT:-3005}"
-		DATA_DIR="${DATA_DIR:-/opt/ange-panel}"
+		DATA_DIR="${DATA_DIR:-/opt/x-panel}"
 		if ! is_valid_port "$PORT"; then
 			log_err "当前配置的端口非法: '${PORT}'"
 			exit 1
@@ -443,14 +443,14 @@ case "$ACTION" in
 		write_env_file
 		install_service_files
 		lan_ip="$(detect_lan_ip)"
-		log_info "AnGe-Panel 无损升级完成（数据目录与端口 ${PORT} 均已保留）。"
+		log_info "X-Panel 无损升级完成（数据目录与端口 ${PORT} 均已保留）。"
 		log_info "访问地址: http://${lan_ip}:${PORT}"
 		;;
 
 	install)
 		load_existing_env
 		PORT="${PORT:-3005}"
-		DATA_DIR="${DATA_DIR:-/opt/ange-panel}"
+		DATA_DIR="${DATA_DIR:-/opt/x-panel}"
 		prompt_if_interactive
 		if ! is_valid_port "$PORT"; then
 			log_err "端口号非法: '${PORT}'（须为 1–65535 整数）。"
@@ -466,12 +466,12 @@ case "$ACTION" in
 		sleep 1
 		lan_ip="$(detect_lan_ip)"
 		log_info "=============================================="
-		log_info "AnGe-Panel 安装成功！"
+		log_info "X-Panel 安装成功！"
 		log_info "访问地址:   http://${lan_ip}:${PORT}"
 		log_info "数据目录:   ${DATA_DIR}"
 		log_info "默认账号:   admin / admin（首次登录后请立即修改密码）"
 		log_info "修改端口:   sudo sh install-linux.sh --set-port <新端口>"
-		log_info "查看日志:   journalctl -u ange-panel -f"
+		log_info "查看日志:   journalctl -u x-panel -f"
 		log_info "重置密码:   sudo ${BIN_PATH} -data-dir ${DATA_DIR} -password-reset"
 		log_info "=============================================="
 		print_firewall_hint "$PORT"

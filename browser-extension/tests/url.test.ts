@@ -13,7 +13,7 @@ import {
   normalizeUrlForExactMatch,
 } from '@/shared/url'
 
-describe('url utilities (AnGe-Panel parity)', () => {
+describe('url utilities (X-Panel parity)', () => {
   it('simplifies website URLs to root origin while preserving non-default port', () => {
     expect(formatUrlToRoot('https://github.com/vercel/next.js/issues/1420?tab=1#top')).toBe('https://github.com')
     expect(formatUrlToRoot('http://192.168.1.10:3005/panel/settings')).toBe('http://192.168.1.10:3005')
@@ -30,7 +30,7 @@ describe('url utilities (AnGe-Panel parity)', () => {
     expect(isSupportedPageUrl('about:blank')).toBe(false)
   })
 
-  it('extracts subdomain prefix & primary domain matching main AnGe-Panel behavior', () => {
+  it('extracts subdomain prefix & primary domain matching main X-Panel behavior', () => {
     expect(extractDomainParts('https://docs.github.com/zh')).toEqual({ prefix: 'docs', domain: 'github' })
     expect(extractDomainParts('https://www.baidu.com/s?wd=1')).toEqual({ prefix: '', domain: 'baidu' })
     expect(extractDomainParts('https://news.bbc.co.uk/world')).toEqual({ prefix: 'news', domain: 'bbc' })
@@ -68,7 +68,7 @@ describe('url utilities (AnGe-Panel parity)', () => {
     expect(extractSyncDedupKey('https://github.com/org/repo1/', 'url')).toBe('https://github.com/org/repo1')
     expect(extractSyncDedupKey('https://github.com/org/repo2', 'url')).toBe('https://github.com/org/repo2')
 
-    expect(formatCompactUrlDisplay('https://github.com/liandu2024/AnGe-Panel/')).toBe('github.com/liandu2024/AnGe-Panel')
+    expect(formatCompactUrlDisplay('https://github.com/kermit6060-png/X-Panel/')).toBe('github.com/kermit6060-png/X-Panel')
     expect(formatCompactUrlDisplay('http://192.168.1.10:3005/')).toBe('192.168.1.10:3005')
   })
 

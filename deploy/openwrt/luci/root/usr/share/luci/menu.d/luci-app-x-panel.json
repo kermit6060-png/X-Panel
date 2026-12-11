@@ -1,0 +1,14 @@
+{
+	"admin/services/x-panel": {
+		"title": "X-Panel",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "x-panel"
+		},
+		"depends": {
+			"acl": [ "luci-app-x-panel" ],
+			"uci": { "x-panel": true }
+		}
+	}
+}

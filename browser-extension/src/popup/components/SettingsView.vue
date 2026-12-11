@@ -533,7 +533,7 @@ onBeforeUnmount(() => {
         <p v-if="newTabUrlError" class="inline-error-text" role="alert">{{ newTabUrlError }}</p>
       </section>
 
-      <!-- 3. 手动配置 / 切换 AnGe-Panel 站点 -->
+      <!-- 3. 手动配置 / 切换 X-Panel 站点 -->
       <form id="settings-manual-form" class="settings-section manual-form" @submit.prevent="handleManualConnect">
         <div class="field-group">
           <label class="field-label" for="settings-panel-url">{{ t('manualPanelUrlLabel') }}</label>

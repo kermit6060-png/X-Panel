@@ -13,35 +13,35 @@ func TestPickLatestExtensionRelease_PrefersNewestExtTagOverOlderPanelTag(t *test
 	releases := []githubReleasePayload{
 		{
 			TagName: "v2.31",
-			HTMLURL: "https://github.com/liandu2024/AnGe-Panel/releases/tag/v2.31",
+			HTMLURL: "https://github.com/kermit6060-png/X-Panel/releases/tag/v2.31",
 			Assets: []githubReleaseAsset{
 				{
-					Name:               "ange-panel_2.31_linux_amd64.tar.gz",
+					Name:               "x-panel_2.31_linux_amd64.tar.gz",
 					Size:               12000000,
-					BrowserDownloadURL: "https://github.com/liandu2024/AnGe-Panel/releases/download/v2.31/ange-panel_2.31_linux_amd64.tar.gz",
+					BrowserDownloadURL: "https://github.com/kermit6060-png/X-Panel/releases/download/v2.31/x-panel_2.31_linux_amd64.tar.gz",
 				},
 			},
 		},
 		{
 			TagName:     "ext-v1.0.2",
-			HTMLURL:     "https://github.com/liandu2024/AnGe-Panel/releases/tag/ext-v1.0.2",
+			HTMLURL:     "https://github.com/kermit6060-png/X-Panel/releases/tag/ext-v1.0.2",
 			PublishedAt: "2026-12-07T08:00:00Z",
 			Assets: []githubReleaseAsset{
 				{
-					Name:               "ange-panel-extension.zip",
+					Name:               "x-panel-extension.zip",
 					Size:               84200,
-					BrowserDownloadURL: "https://github.com/liandu2024/AnGe-Panel/releases/download/ext-v1.0.2/ange-panel-extension.zip",
+					BrowserDownloadURL: "https://github.com/kermit6060-png/X-Panel/releases/download/ext-v1.0.2/x-panel-extension.zip",
 				},
 			},
 		},
 		{
 			TagName: "v2.30",
-			HTMLURL: "https://github.com/liandu2024/AnGe-Panel/releases/tag/v2.30",
+			HTMLURL: "https://github.com/kermit6060-png/X-Panel/releases/tag/v2.30",
 			Assets: []githubReleaseAsset{
 				{
-					Name:               "ange-panel-extension.zip",
+					Name:               "x-panel-extension.zip",
 					Size:               83111,
-					BrowserDownloadURL: "https://github.com/liandu2024/AnGe-Panel/releases/download/v2.30/ange-panel-extension.zip",
+					BrowserDownloadURL: "https://github.com/kermit6060-png/X-Panel/releases/download/v2.30/x-panel-extension.zip",
 				},
 			},
 		},
@@ -54,7 +54,7 @@ func TestPickLatestExtensionRelease_PrefersNewestExtTagOverOlderPanelTag(t *test
 	if info.TagName != "ext-v1.0.2" || info.Version != "1.0.2" {
 		t.Fatalf("expected tag=ext-v1.0.2 version=1.0.2, got tag=%q version=%q", info.TagName, info.Version)
 	}
-	if info.DownloadUrl != "https://github.com/liandu2024/AnGe-Panel/releases/download/ext-v1.0.2/ange-panel-extension.zip" {
+	if info.DownloadUrl != "https://github.com/kermit6060-png/X-Panel/releases/download/ext-v1.0.2/x-panel-extension.zip" {
 		t.Fatalf("unexpected download url: %q", info.DownloadUrl)
 	}
 	if info.AssetSize != 84200 || info.Source != "github_api" {
@@ -69,8 +69,8 @@ func TestPickLatestExtensionRelease_SkipsDraftAndUntrustedHosts(t *testing.T) {
 			Draft:   true,
 			Assets: []githubReleaseAsset{
 				{
-					Name:               "ange-panel-extension.zip",
-					BrowserDownloadURL: "https://github.com/liandu2024/AnGe-Panel/releases/download/ext-v9.9.9/ange-panel-extension.zip",
+					Name:               "x-panel-extension.zip",
+					BrowserDownloadURL: "https://github.com/kermit6060-png/X-Panel/releases/download/ext-v9.9.9/x-panel-extension.zip",
 				},
 			},
 		},
@@ -78,19 +78,19 @@ func TestPickLatestExtensionRelease_SkipsDraftAndUntrustedHosts(t *testing.T) {
 			TagName: "ext-v1.0.3",
 			Assets: []githubReleaseAsset{
 				{
-					Name:               "ange-panel-extension.zip",
-					BrowserDownloadURL: "https://evil.example.com/ange-panel-extension.zip",
+					Name:               "x-panel-extension.zip",
+					BrowserDownloadURL: "https://evil.example.com/x-panel-extension.zip",
 				},
 			},
 		},
 		{
 			TagName: "v2.30",
-			HTMLURL: "https://github.com/liandu2024/AnGe-Panel/releases/tag/v2.30",
+			HTMLURL: "https://github.com/kermit6060-png/X-Panel/releases/tag/v2.30",
 			Assets: []githubReleaseAsset{
 				{
-					Name:               "ange-panel-extension_2.30.zip",
+					Name:               "x-panel-extension_2.30.zip",
 					Size:               83111,
-					BrowserDownloadURL: "https://github.com/liandu2024/AnGe-Panel/releases/download/v2.30/ange-panel-extension_2.30.zip",
+					BrowserDownloadURL: "https://github.com/kermit6060-png/X-Panel/releases/download/v2.30/x-panel-extension_2.30.zip",
 				},
 			},
 		},
@@ -110,12 +110,12 @@ func TestResolveLatestExtensionRelease_HTTPAndFallback(t *testing.T) {
 		_ = json.NewEncoder(w).Encode([]githubReleasePayload{
 			{
 				TagName: "v2.30",
-				HTMLURL: "https://github.com/liandu2024/AnGe-Panel/releases/tag/v2.30",
+				HTMLURL: "https://github.com/kermit6060-png/X-Panel/releases/tag/v2.30",
 				Assets: []githubReleaseAsset{
 					{
-						Name:               "ange-panel-extension.zip",
+						Name:               "x-panel-extension.zip",
 						Size:               83111,
-						BrowserDownloadURL: "https://github.com/liandu2024/AnGe-Panel/releases/download/v2.30/ange-panel-extension.zip",
+						BrowserDownloadURL: "https://github.com/kermit6060-png/X-Panel/releases/download/v2.30/x-panel-extension.zip",
 					},
 				},
 			},
@@ -127,7 +127,7 @@ func TestResolveLatestExtensionRelease_HTTPAndFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve failed: %v", err)
 	}
-	if info.DownloadUrl != "https://github.com/liandu2024/AnGe-Panel/releases/download/v2.30/ange-panel-extension.zip" {
+	if info.DownloadUrl != "https://github.com/kermit6060-png/X-Panel/releases/download/v2.30/x-panel-extension.zip" {
 		t.Fatalf("unexpected resolved url: %+v", info)
 	}
 
@@ -151,49 +151,49 @@ func TestPickLatestExtensionRelease_DedicatedExtWinsEvenWhenListedAfterPanelRele
 	releases := []githubReleasePayload{
 		{
 			TagName:     "v2.33",
-			HTMLURL:     "https://github.com/liandu2024/AnGe-Panel/releases/tag/v2.33",
+			HTMLURL:     "https://github.com/kermit6060-png/X-Panel/releases/tag/v2.33",
 			PublishedAt: "2026-12-06T10:36:03Z",
 			Assets: []githubReleaseAsset{
 				{
-					Name:               "ange-panel-extension.zip",
+					Name:               "x-panel-extension.zip",
 					Size:               85163,
-					BrowserDownloadURL: "https://github.com/liandu2024/AnGe-Panel/releases/download/v2.33/ange-panel-extension.zip",
+					BrowserDownloadURL: "https://github.com/kermit6060-png/X-Panel/releases/download/v2.33/x-panel-extension.zip",
 				},
 			},
 		},
 		{
 			TagName:     "v2.32",
-			HTMLURL:     "https://github.com/liandu2024/AnGe-Panel/releases/tag/v2.32",
+			HTMLURL:     "https://github.com/kermit6060-png/X-Panel/releases/tag/v2.32",
 			PublishedAt: "2026-12-06T10:13:32Z",
 			Assets: []githubReleaseAsset{
 				{
-					Name:               "ange-panel-extension.zip",
+					Name:               "x-panel-extension.zip",
 					Size:               85163,
-					BrowserDownloadURL: "https://github.com/liandu2024/AnGe-Panel/releases/download/v2.32/ange-panel-extension.zip",
+					BrowserDownloadURL: "https://github.com/kermit6060-png/X-Panel/releases/download/v2.32/x-panel-extension.zip",
 				},
 			},
 		},
 		{
 			TagName:     "ext-v1.0.1",
-			HTMLURL:     "https://github.com/liandu2024/AnGe-Panel/releases/tag/ext-v1.0.1",
+			HTMLURL:     "https://github.com/kermit6060-png/X-Panel/releases/tag/ext-v1.0.1",
 			PublishedAt: "2026-12-06T12:19:37Z",
 			Assets: []githubReleaseAsset{
 				{
-					Name:               "ange-panel-extension.zip",
+					Name:               "x-panel-extension.zip",
 					Size:               85197,
-					BrowserDownloadURL: "https://github.com/liandu2024/AnGe-Panel/releases/download/ext-v1.0.1/ange-panel-extension.zip",
+					BrowserDownloadURL: "https://github.com/kermit6060-png/X-Panel/releases/download/ext-v1.0.1/x-panel-extension.zip",
 				},
 			},
 		},
 		{
 			TagName:     "ext-v1.0.2",
-			HTMLURL:     "https://github.com/liandu2024/AnGe-Panel/releases/tag/ext-v1.0.2",
+			HTMLURL:     "https://github.com/kermit6060-png/X-Panel/releases/tag/ext-v1.0.2",
 			PublishedAt: "2026-12-06T13:00:00Z",
 			Assets: []githubReleaseAsset{
 				{
-					Name:               "ange-panel-extension.zip",
+					Name:               "x-panel-extension.zip",
 					Size:               85250,
-					BrowserDownloadURL: "https://github.com/liandu2024/AnGe-Panel/releases/download/ext-v1.0.2/ange-panel-extension.zip",
+					BrowserDownloadURL: "https://github.com/kermit6060-png/X-Panel/releases/download/ext-v1.0.2/x-panel-extension.zip",
 				},
 			},
 		},

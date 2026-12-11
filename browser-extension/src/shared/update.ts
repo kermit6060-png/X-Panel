@@ -1,6 +1,6 @@
 import type { ExtensionUpdateInfo } from './types'
 
-export const EXTENSION_REPO = 'liandu2024/AnGe-Panel'
+export const EXTENSION_REPO = 'kermit6060-png/X-Panel'
 export const GITHUB_EXTENSION_RELEASES_API = `https://api.github.com/repos/${EXTENSION_REPO}/releases?per_page=100`
 export const GITHUB_EXTENSION_RELEASES_PAGE = `https://github.com/${EXTENSION_REPO}/releases`
 
@@ -101,12 +101,12 @@ export function isDedicatedExtensionTag(tagName: string): boolean {
 
 export function isExtensionZipAssetName(name: string): boolean {
   const lower = (name || '').trim().toLowerCase()
-  return lower.startsWith('ange-panel-extension') && lower.endsWith('.zip')
+  return lower.startsWith('x-panel-extension') && lower.endsWith('.zip')
 }
 
 /**
  * 仅从明确的扩展独立标签（ext-v* / extension-v*）或带独立扩展版本号的附件名中提取扩展版本号。
- * 绝不把主程序版本标签（如 v2.40）或其同名主程序附件（如 v2.28 下的 ange-panel-extension_2.28.zip）误判为扩展版本。
+ * 绝不把主程序版本标签（如 v2.40）或其同名主程序附件（如 v2.28 下的 x-panel-extension_2.28.zip）误判为扩展版本。
  */
 export function extractExplicitExtensionVersion(tagName: string, assetName: string): string {
   const tag = (tagName || '').trim()
@@ -123,15 +123,15 @@ export function extractExplicitExtensionVersion(tagName: string, assetName: stri
   const asset = (assetName || '').trim()
   const lowerAsset = asset.toLowerCase()
   let assetCandidate = ''
-  if (lowerAsset.startsWith('ange-panel-extension-v') && lowerAsset.endsWith('.zip')) {
-    assetCandidate = normalizeVersion(asset.slice('ange-panel-extension-v'.length, -'.zip'.length))
+  if (lowerAsset.startsWith('x-panel-extension-v') && lowerAsset.endsWith('.zip')) {
+    assetCandidate = normalizeVersion(asset.slice('x-panel-extension-v'.length, -'.zip'.length))
   }
-  else if (lowerAsset.startsWith('ange-panel-extension_') && lowerAsset.endsWith('.zip')) {
-    assetCandidate = normalizeVersion(asset.slice('ange-panel-extension_'.length, -'.zip'.length))
+  else if (lowerAsset.startsWith('x-panel-extension_') && lowerAsset.endsWith('.zip')) {
+    assetCandidate = normalizeVersion(asset.slice('x-panel-extension_'.length, -'.zip'.length))
   }
 
   if (assetCandidate && /^\d+(\.\d+)*$/.test(assetCandidate)) {
-    // 非独立扩展标签（如 v2.28）下，若附件中的版本号与主程序标签版本号一致（如 ange-panel-extension_2.28.zip），
+    // 非独立扩展标签（如 v2.28）下，若附件中的版本号与主程序标签版本号一致（如 x-panel-extension_2.28.zip），
     // 说明这是主程序版本号而非扩展版本号，必须忽略以防误报新版。
     if (normalizedTagVersion && /^\d+(\.\d+)*$/.test(normalizedTagVersion) && compareVersions(assetCandidate, normalizedTagVersion) === 0)
       return ''
@@ -192,7 +192,7 @@ export function pickLatestExtensionRelease(
         continue
       if (!isTrustedExtensionDownloadUrl(asset.browser_download_url))
         continue
-      if (asset.name.trim().toLowerCase() === 'ange-panel-extension.zip') {
+      if (asset.name.trim().toLowerCase() === 'x-panel-extension.zip') {
         chosen = asset
         break
       }
@@ -279,7 +279,7 @@ export function parsePanelExtensionRelease(
     latestVersion,
     hasUpdate: Boolean(normCurrent) && compareVersions(latestVersion, normCurrent) > 0,
     tagName,
-    assetName: assetName || 'ange-panel-extension.zip',
+    assetName: assetName || 'x-panel-extension.zip',
     downloadUrl,
     releaseUrl,
     checkedAt,

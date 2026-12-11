@@ -19,7 +19,7 @@ type DetectState =
 const BRIDGE_CHANNEL = 'x-panel-extension-bridge'
 const BRIDGE_VERSION = 1
 const GITHUB_RELEASES_URL = 'https://github.com/kermit6060-png/X-Panel/releases'
-const GITHUB_EXTENSION_DOWNLOAD_URL = 'https://github.com/kermit6060-png/X-Panel/releases/latest/download/ange-panel-extension.zip'
+const GITHUB_EXTENSION_DOWNLOAD_URL = 'https://github.com/kermit6060-png/X-Panel/releases/latest/download/x-panel-extension.zip'
 
 const ms = useMessage()
 const authStore = useAuthStore()
@@ -90,7 +90,7 @@ const latestReleaseUrl = computed(() =>
 )
 
 const latestAssetName = computed(() =>
-  extensionRelease.value?.assetName?.trim() || 'ange-panel-extension.zip',
+  extensionRelease.value?.assetName?.trim() || 'x-panel-extension.zip',
 )
 
 const latestReleaseBadge = computed(() => {
@@ -208,7 +208,7 @@ function detectExtension(autoConnectIfIdle = false) {
   pendingPingId = reqId
 
   postBridgeMessage({
-    type: 'ANGE_PANEL_STATUS_PING',
+    type: 'X_PANEL_STATUS_PING',
     requestId: reqId,
   })
 
@@ -243,7 +243,7 @@ function triggerAutoConnect(silent = false) {
   const radiusPx = Number.isFinite(rawPx) ? Math.max(0, Math.min(30, Math.round(rawPx))) : 16
 
   postBridgeMessage({
-    type: 'ANGE_PANEL_CONNECT_REQUEST',
+    type: 'X_PANEL_CONNECT_REQUEST',
     requestId: reqId,
     token,
     username: authStore.userInfo?.name || authStore.userInfo?.username || '',
@@ -272,7 +272,7 @@ function handleBridgeMessage(event: MessageEvent) {
   if (!msg || typeof msg !== 'object' || msg.channel !== BRIDGE_CHANNEL)
     return
 
-  if (msg.type === 'ANGE_EXT_STATUS_PONG') {
+  if (msg.type === 'X_EXT_STATUS_PONG') {
     const reqId = typeof msg.requestId === 'string' ? msg.requestId : ''
     if (pendingPingId && reqId && reqId !== pendingPingId)
       return
@@ -299,7 +299,7 @@ function handleBridgeMessage(event: MessageEvent) {
     return
   }
 
-  if (msg.type === 'ANGE_EXT_CONNECT_RESULT') {
+  if (msg.type === 'X_EXT_CONNECT_RESULT') {
     const reqId = typeof msg.requestId === 'string' ? msg.requestId : ''
     if (pendingConnectId && reqId && reqId !== pendingConnectId)
       return
@@ -327,7 +327,7 @@ function handleBridgeMessage(event: MessageEvent) {
     return
   }
 
-  if (msg.type === 'ANGE_EXT_READY' || msg.type === 'ANGE_EXT_CONNECTED')
+  if (msg.type === 'X_EXT_READY' || msg.type === 'X_EXT_CONNECTED')
     detectExtension(false)
 }
 

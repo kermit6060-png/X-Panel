@@ -1,6 +1,6 @@
 import { compareVersions, normalizeVersion } from './update'
 
-export const POPUP_LIFECYCLE_PORT = 'ange-panel-popup-lifecycle'
+export const POPUP_LIFECYCLE_PORT = 'x-panel-popup-lifecycle'
 
 export type PopupLifecycleMessage
   = | { type: 'ARM_RELOAD_ON_CLOSE'; targetVersion: string }

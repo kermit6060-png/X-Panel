@@ -102,8 +102,8 @@ func TestAboutGetReturnsRuntimeDetails(t *testing.T) {
 	aboutAPI := About{}
 	r.POST("/about", aboutAPI.Get)
 
-	t.Setenv("ANGE_RUNTIME_ENV", "openwrt")
-	t.Setenv("ANGE_OS_RELEASE", "25.12.5")
+	t.Setenv("X_PANEL_RUNTIME_ENV", "openwrt")
+	t.Setenv("X_PANEL_OS_RELEASE", "25.12.5")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/about", nil))
 

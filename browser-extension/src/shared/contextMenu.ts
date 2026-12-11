@@ -15,13 +15,13 @@ import {
   normalizeUrlForExactMatch,
 } from './url'
 
-export const CTX_ROOT_ID = 'ange-panel-ctx-root'
-export const CTX_WEBSITE_ID = 'ange-panel-ctx-website'
-export const CTX_WEBPAGE_ID = 'ange-panel-ctx-webpage'
-export const CTX_NOT_CONNECTED_ID = 'ange-panel-ctx-not-connected'
-export const CTX_EMPTY_WEBSITE_ID = 'ange-panel-ctx-empty-website'
-export const CTX_EMPTY_WEBPAGE_ID = 'ange-panel-ctx-empty-webpage'
-export const CTX_GROUP_ID_PREFIX = 'ange-panel-ctx-group:'
+export const CTX_ROOT_ID = 'x-panel-ctx-root'
+export const CTX_WEBSITE_ID = 'x-panel-ctx-website'
+export const CTX_WEBPAGE_ID = 'x-panel-ctx-webpage'
+export const CTX_NOT_CONNECTED_ID = 'x-panel-ctx-not-connected'
+export const CTX_EMPTY_WEBSITE_ID = 'x-panel-ctx-empty-website'
+export const CTX_EMPTY_WEBPAGE_ID = 'x-panel-ctx-empty-webpage'
+export const CTX_GROUP_ID_PREFIX = 'x-panel-ctx-group:'
 
 export const CTX_MENU_CONTEXTS: ['page', 'link'] = ['page', 'link']
 
@@ -118,8 +118,8 @@ function appendLeafGroupEntries(
 
 /**
  * 构建右键三级菜单结构：
- * - 已连接：添加到 AnGe-Panel -> 网站导航 / 网页收藏 -> 末级分组列表
- * - 未连接：添加到 AnGe-Panel -> 尚未连接面板，点击打开 AnGe-Panel
+ * - 已连接：添加到 X-Panel -> 网站导航 / 网页收藏 -> 末级分组列表
+ * - 未连接：添加到 X-Panel -> 尚未连接面板，点击打开 X-Panel
  */
 export function buildContextMenuPlan(input: {
   connected: boolean
