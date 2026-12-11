@@ -1,5 +1,6 @@
-import { BRIDGE_CHANNEL, BRIDGE_VERSION } from '@/shared/types'
+import { BRIDGE_CHANNEL, BRIDGE_VERSION, type PageToastPayload } from '@/shared/types'
 import { sanitizeExtensionSlogan } from '@/shared/slogan'
+import { showInPageToast } from './pageToast'
 
 const AUTH_KEY = 'AUTH_TOKEN'
 const APP_SETTING_KEY = 'appSetting'
@@ -129,6 +130,64 @@ function isExtensionContextValid(): boolean {
 }
 
 const CONTENT_BRIDGE_GUARD = '__ANGE_PANEL_CONTENT_BRIDGE_ACTIVE__'
+const PAGE_TOAST_GUARD = '__ANGE_PANEL_PAGE_TOAST_LISTENER_ACTIVE__'
+
+function initPageToastListener(): void {
+  if (!isExtensionContextValid())
+    return
+  const win = window as unknown as Record<string, unknown>
+  if (win[PAGE_TOAST_GUARD])
+    return
+  win[PAGE_TOAST_GUARD] = true
+
+  try {
+    chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+      if (!isExtensionContextValid()) {
+        delete win[PAGE_TOAST_GUARD]
+        return false
+      }
+      if (!msg || typeof msg !== 'object' || msg.type !== 'ANGE_SW_PAGE_TOAST')
+        return false
+
+      const payload = msg.payload as PageToastPayload | undefined
+      if (!payload || typeof payload.message !== 'string') {
+        try {
+          sendResponse({ ok: false })
+        }
+        catch {
+          // ignore
+        }
+        return false
+      }
+
+      const shown = showInPageToast(payload, (action) => {
+        if (!isExtensionContextValid())
+          return
+        if (action === 'open_panel') {
+          try {
+            chrome.runtime.sendMessage({ type: 'OPEN_PANEL_TAB' }, () => {
+              void chrome.runtime.lastError
+            })
+          }
+          catch {
+            // ignore
+          }
+        }
+      })
+
+      try {
+        sendResponse({ ok: shown })
+      }
+      catch {
+        // ignore
+      }
+      return false
+    })
+  }
+  catch {
+    delete win[PAGE_TOAST_GUARD]
+  }
+}
 
 function initBridge(): void {
   if (!isCandidateAnGePanelPage() || !isExtensionContextValid())
@@ -443,4 +502,5 @@ function initBridge(): void {
   }
 }
 
+initPageToastListener()
 initBridge()

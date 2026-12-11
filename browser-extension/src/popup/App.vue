@@ -444,6 +444,7 @@ async function handleQuickAddSubmit(payload: {
   try {
     const res = await sendRuntime<{
       ok: boolean
+      toastShown?: boolean
       errorKind?: string
       error?: string
     }>({
@@ -454,6 +455,7 @@ async function handleQuickAddSubmit(payload: {
         title: payload.title,
         url: payload.url,
         favIconUrl: activeTab.value.favIconUrl,
+        tabId: activeTab.value.tabId ?? undefined,
       },
     })
 
@@ -465,6 +467,14 @@ async function handleQuickAddSubmit(payload: {
       submitErrorText.value = res.errorKind === 'network'
         ? t('errNetwork')
         : (res.error || t('errUnknown'))
+      return
+    }
+
+    if (res.toastShown) {
+      void loadGroups(prefs.value.lastTargetType, true)
+      window.setTimeout(() => {
+        window.close()
+      }, 120)
       return
     }
 

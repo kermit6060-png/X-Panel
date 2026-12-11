@@ -211,10 +211,11 @@ func runMaintenanceCommand(opts RuntimeOptions) {
 }
 
 func Logo() {
-	fmt.Println("     ____            ___                __")
-	fmt.Println("    / __/_ _____    / _ \\___ ____  ___ / /")
-	fmt.Println("   _\\ \\/ // / _ \\  / ___/ _ `/ _ \\/ -_) / ")
-	fmt.Println("  /___/\\_,_/_//_/ /_/   \\_,_/_//_/\\__/_/  ")
+	fmt.Println("   __  __        ____                  _")
+	fmt.Println("   \\ / /  __   |  _ \\ __ _ _ __   ___| |")
+	fmt.Println("    \\  /  / _ \\  | |_) / _` | '_ \\ / _ \\ |")
+	fmt.Println("    /  \\ | (_) | |  __/ (_| | | | |  __/ |")
+	fmt.Println("   /_/\\_\\ \\___/  |_|   \\__,_|_| |_|\\___|_|")
 	fmt.Println("")
 
 	versionInfo := cmn.GetSysVersionInfo()

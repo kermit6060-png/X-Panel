@@ -9,8 +9,8 @@ import type {
 } from '@/shared/types'
 import { translate } from '@/shared/i18n'
 import { buildTextIconInfo } from '@/shared/textIcon'
+import { findDuplicateItemInTypeGroups } from '@/shared/contextMenu'
 import {
-  extractItemDomainKey,
   extractPrimaryDomainLabel,
   extractTitlePrefix,
   formatUrlToRoot,
@@ -94,21 +94,18 @@ const duplicateMatch = computed<{
 } | null>(() => {
   if (!effectiveUrl.value)
     return null
-  const targetNorm = normalizeUrlForExactMatch(effectiveUrl.value)
-  const targetDomain = extractItemDomainKey(effectiveUrl.value)
-
-  const currentList = props.allGroupsByType[props.targetType]
-  for (const g of currentList) {
-    for (const item of g.items) {
-      const exactSame = normalizeUrlForExactMatch(item.url) === targetNorm
-      const domainSame = props.targetType === 'website' && Boolean(targetDomain) && extractItemDomainKey(item.url) === targetDomain
-      if (exactSame || domainSame) {
-        return { item, groupTitle: g.title, groupType: props.targetType }
-      }
-    }
+  const found = findDuplicateItemInTypeGroups(
+    props.targetType,
+    effectiveUrl.value,
+    props.allGroupsByType[props.targetType],
+  )
+  if (!found)
+    return null
+  return {
+    item: found.item,
+    groupTitle: found.group.title,
+    groupType: props.targetType,
   }
-
-  return null
 })
 
 const isDuplicate = computed(() => Boolean(duplicateMatch.value))
