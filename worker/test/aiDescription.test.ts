@@ -47,7 +47,7 @@ describe('panel item generateDescription', () => {
       expect(payload.messages[0].content).toContain('Example')
       // Gemma 4 是推理模型：关掉思考，否则首 call 超过 30 秒超时（2026-12-10 实测）。
       expect(payload.chat_template_kwargs).toEqual({ enable_thinking: false })
-      expect(payload.max_tokens).toBe(256)
+      expect(payload.max_tokens).toBe(60)
       return jsonResponse({ result: { response: '  示例网站的中文描述  ' } })
     })
     vi.stubGlobal('fetch', fetchMock)

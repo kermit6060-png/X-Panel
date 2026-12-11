@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { useDialog, useMessage } from 'naive-ui'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { logout } from '@/api'
-import { useAppStore, useAuthStore, usePanelState, useUserStore } from '@/store'
+import { useAuthStore } from '@/store'
 import { AppLoader, RoundCardModal, SvgIcon } from '@/components/common'
+import { logoutAccountSession } from '@/utils/cmn'
 import { t } from '@/locales'
 
 interface AppItem {
@@ -22,9 +22,6 @@ const emit = defineEmits<{
 }>()
 
 const authStore = useAuthStore()
-const userStore = useUserStore()
-const appStore = useAppStore()
-const panelState = usePanelState()
 const ms = useMessage()
 const dialog = useDialog()
 const activeComponent = ref('ThemeLanguage')
@@ -57,6 +54,16 @@ const regularApps = computed<AppItem[]>(() => [
     name: t('apps.uploadsFileManager.appName'),
     componentName: 'UploadFileManager',
     icon: 'lucide:folder-up',
+  },
+  {
+    name: t('apps.linkSlotManage.appName'),
+    componentName: 'LinkSlotManage',
+    icon: 'lucide:network',
+  },
+  {
+    name: t('apps.browserExtension.appName'),
+    componentName: 'BrowserExtension',
+    icon: 'lucide:puzzle',
   },
   {
     name: t('apps.exportImport.appName'),
@@ -93,8 +100,10 @@ const allApps = computed<AppItem[]>(() => [
   ...adminApps.value,
 ])
 
+const isAdminRole = computed(() => authStore.userInfo?.role === 1)
+
 const currentUserRoleText = computed(() =>
-  authStore.userInfo?.role === 1 ? t('common.role.admin') : t('common.role.regularUser'),
+  isAdminRole.value ? t('common.role.admin') : t('common.role.regularUser'),
 )
 
 const currentAppTitle = computed(() => {
@@ -120,18 +129,17 @@ async function logoutApi() {
     return
   loggingOut.value = true
   try {
-    await logout()
-  }
-  catch {
-    // 即使接口失败也清理本地会话
+    const key = authStore.currentAccount?.key || ''
+    const res = await logoutAccountSession(key)
+    if (!res.reloaded && (res.wasActive || res.removed)) {
+      if (res.nextAction === 'switched' && res.nextAccountName)
+        ms.success(t('panelHome.switchedAccountToast', { name: res.nextAccountName }))
+      else
+        ms.success(t('settingUserInfo.logoutSuccess'))
+    }
   }
   finally {
-    userStore.resetUserInfo()
-    authStore.removeToken()
-    panelState.removeState()
-    appStore.removeToken()
-    ms.success(t('settingUserInfo.logoutSuccess'))
-    location.reload()
+    loggingOut.value = false
   }
 }
 
@@ -169,6 +177,7 @@ onUnmounted(() => {
 <template>
   <RoundCardModal
     v-model:show="show"
+    :mask-closable="false"
     style="max-width: 960px; width: 94vw;"
     size="small"
     content-style="padding: 0;"
@@ -230,7 +239,7 @@ onUnmounted(() => {
         <div class="sp-starter-user">
           <div class="sp-user-identity">
             <span class="sp-user-name">{{ authStore.userInfo?.name || authStore.userInfo?.username }}</span>
-            <span class="sp-user-role">{{ $t('settingUserInfo.roleSuffix', { role: currentUserRoleText }) }}</span>
+            <span class="sp-user-role" :class="{ 'is-admin': isAdminRole }">{{ currentUserRoleText }}</span>
           </div>
           <button
             type="button"
@@ -314,8 +323,8 @@ onUnmounted(() => {
 
 .sp-starter-shell {
   display: flex;
-  height: min(72vh, 600px);
-  height: min(72dvh, 600px);
+  height: min(84vh, 680px);
+  height: min(84dvh, 680px);
   min-height: 460px;
   border-top: 1px solid var(--sp-border);
   overflow: hidden;
@@ -325,8 +334,8 @@ onUnmounted(() => {
 
 .sp-starter-shell.is-compact {
   flex-direction: column;
-  height: min(76vh, 620px);
-  height: min(76dvh, 620px);
+  height: min(84vh, 680px);
+  height: min(84dvh, 680px);
 }
 
 .sp-starter-rail {
@@ -336,9 +345,13 @@ onUnmounted(() => {
   flex-direction: column;
   justify-content: space-between;
   padding: 16px 12px;
-  background-color: var(--sp-subtle);
+  background-color: rgba(15, 23, 42, 0.045);
   border-right: 1px solid var(--sp-border);
   box-sizing: border-box;
+}
+
+:global(.dark) .sp-starter-rail {
+  background-color: rgba(10, 13, 18, 0.22);
 }
 
 .sp-starter-shell.is-compact .sp-starter-rail {
@@ -352,6 +365,15 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 4px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+@supports selector(::-webkit-scrollbar) {
+  @media (hover: hover), (any-pointer: fine) {
+    .sp-starter-nav {
+      margin-right: calc(var(--sp-scrollbar-width, 10px) * -1);
+    }
+  }
 }
 
 .sp-nav-item {
@@ -402,10 +424,19 @@ onUnmounted(() => {
 }
 
 .sp-nav-divider {
-  height: 1px;
-  margin: 6px 4px;
-  background-color: var(--sp-border);
+  height: 0;
+  margin: 6px 12px;
+  border: 0;
+  border-top: 1px solid var(--sp-border);
+  background: transparent;
   flex-shrink: 0;
+}
+
+@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 2dppx) {
+  .sp-nav-divider {
+    transform: scaleY(0.5);
+    transform-origin: top center;
+  }
 }
 
 .sp-starter-user {
@@ -420,7 +451,8 @@ onUnmounted(() => {
 
 .sp-user-identity {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
   flex: 1;
 }
@@ -435,10 +467,23 @@ onUnmounted(() => {
 }
 
 .sp-user-role {
-  font-size: 12px;
-  color: var(--sp-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: var(--sp-ui-radius-pill);
+  background-color: var(--sp-subtle);
+  color: var(--sp-ink-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.sp-user-role.is-admin {
+  background-color: var(--sp-accent-tint);
+  color: var(--sp-accent);
 }
 
 .sp-user-logout-btn {
@@ -491,8 +536,9 @@ onUnmounted(() => {
   min-width: 0;
   height: 100%;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 16px 16px 0;
-  background-color: var(--sp-surface);
+  background-color: transparent;
   box-sizing: border-box;
 }
 

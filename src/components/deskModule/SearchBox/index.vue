@@ -154,11 +154,13 @@ defineExpose({
   closePopover,
 })
 
-function handleDocumentClick(e: MouseEvent) {
+function handleDocumentClick(e: Event) {
   if (!searchSelectListShow.value)
     return
-  if (rootWrapRef.value && !rootWrapRef.value.contains(e.target as Node))
-    searchSelectListShow.value = false
+  const target = e.target
+  if (target instanceof Element && target.closest('.sp-engine-popover, .sp-engine-btn'))
+    return
+  searchSelectListShow.value = false
 }
 
 function handleGlobalShortcut(e: KeyboardEvent) {
@@ -182,6 +184,7 @@ function handleGlobalShortcut(e: KeyboardEvent) {
 onMounted(() => {
   window.addEventListener('keydown', handleGlobalShortcut)
   document.addEventListener('mousedown', handleDocumentClick)
+  document.addEventListener('touchstart', handleDocumentClick, { passive: true })
   moduleConfig.getValueByNameFromCloud<Partial<State>>(moduleConfigName).then(({ code, data }) => {
     if (code === 0 && data) {
       state.value = {
@@ -198,6 +201,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleGlobalShortcut)
   document.removeEventListener('mousedown', handleDocumentClick)
+  document.removeEventListener('touchstart', handleDocumentClick)
 })
 </script>
 
@@ -412,7 +416,7 @@ onBeforeUnmount(() => {
 }
 
 .sp-search-input::placeholder {
-  color: var(--sp-search-surface-ink-muted);
+  color: var(--sp-tabs-surface-ink);
 }
 
 .sp-search-input::-webkit-search-decoration,
@@ -463,6 +467,17 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 10px;
   box-shadow: var(--sp-control-rest-shadow, none);
+  transition: background-color var(--sp-dur-fast) var(--sp-ease);
+}
+
+.sp-engine-popover:hover {
+  background-color: var(--sp-control-bg-hover);
+}
+
+@media (hover: none) {
+  .sp-engine-popover:hover {
+    background-color: var(--sp-control-bg);
+  }
 }
 
 .sp-engine-new-window {

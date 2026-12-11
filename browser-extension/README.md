@@ -19,11 +19,11 @@ pnpm pack:zip
 
 构建完成后：
 - 可直接加载的解压目录：`browser-extension/dist/`
-- 可直接分发的压缩包：`browser-extension/x-panel-extension-v1.0.0.zip`
+- 可直接分发的压缩包：`browser-extension/x-panel-extension-v<版本>.zip`（同时自动同步至仓库 `public/x-panel-extension.zip` 与 `dist/x-panel-extension.zip`）
 
 ## 在 Chrome / Edge 中安装测试
 
 1. 打开 `chrome://extensions/` 或 `edge://extensions/`；
 2. 开启右上角/左侧的 **开发人员模式（Developer mode）**；
 3. 点击 **加载已解压的扩展程序（Load unpacked）**，选择 `browser-extension/dist/`；
-4. 在浏览器中打开并登录你的 X-Panel 页面（如 `http://192.168.1.10:3005`），看到页面右上角提示「已自动连接浏览器扩展」后即可开始使用（快捷键 `Alt+S`）。
+4. 在浏览器中打开并登录你的 X-Panel 页面（如 `http://192.168.1.10:3005`），看到页面上方提示「已自动连接浏览器扩展」后即可开始使用（快捷键 `Alt+S`）。

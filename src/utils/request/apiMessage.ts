@@ -61,6 +61,8 @@ function localizeKnownBackendMsg(rawMsg?: string): string {
     return t('apiErrorMsg.accountExists')
   if (msg === 'At least one administrator must be retained')
     return t('apiErrorMsg.keepOneAdmin')
+  if (msg === 'At least 2 accounts are required to enable multi-account switch')
+    return t('apiErrorMsg.multiAccountNeedTwoUsers')
   if (msg === '登录失败次数过多，请 15 分钟后再试')
     return t('apiErrorMsg.loginTooManyAttempts')
   if (msg === '密码校验失败次数过多，请 15 分钟后再试')

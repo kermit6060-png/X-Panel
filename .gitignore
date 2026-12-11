@@ -47,9 +47,6 @@ service/plugins
 
 # local temp
 _tmp_move/
-
-# Cloudflare local state (worker bundle output, not source)
-.wrangler/
 web
 web/
 service/database/
@@ -59,3 +56,6 @@ service/web/
 /database/
 uploads/*
 !uploads/.gitkeep
+x-panel
+dist/*.zip
+public/*.zip

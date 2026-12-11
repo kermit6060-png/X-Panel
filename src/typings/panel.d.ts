@@ -136,6 +136,7 @@ declare namespace Panel {
         globalRadiusEnabled?: boolean
         globalRadiusPx?: number
         controlBgOpacity?: number
+        controlBgHoverOpacity?: number
         iconStyle?: PanelPanelConfigStyleEnum
         iconTextColor?: string
         iconTextInfoHideDescription?: boolean
@@ -147,6 +148,7 @@ declare namespace Panel {
         topHeaderTitleSizePx?: number
         topHeaderTitleColor?: string
         topHeaderTitleBold?: boolean
+        topHeaderSepText?: string
         topHeaderSepColor?: string
         topHeaderSepBold?: boolean
         topClockTimeSizePx?: number
@@ -173,6 +175,8 @@ declare namespace Panel {
         floatingToolsPosition?: 'right-top' | 'right-middle' | 'right-bottom'
         leftCatalogShow?: boolean
         rightScrollBarShow?: boolean
+        itemHoverDescriptionShow?: boolean
+        itemRightMenuDescriptionShow?: boolean
 
         // Spacing (px)
         searchToBelowGapPx?: number
@@ -181,6 +185,11 @@ declare namespace Panel {
         webpageListGapPx?: number
         iconRowGapPx?: number
         iconColGapPx?: number
+
+        // Custom names for global multi-link slots (0-based slot index -> display name)
+        linkSlotNames?: Record<string, string>
+        // Only show items that define a URL for the active multi-link slot
+        linkSlotFilterOnly?: boolean
     }
 
     interface userConfig {

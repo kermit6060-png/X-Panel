@@ -16,9 +16,9 @@ func TestPickLatestExtensionRelease_PrefersNewestExtTagOverOlderPanelTag(t *test
 			HTMLURL: "https://github.com/kermit6060-png/X-Panel/releases/tag/v2.31",
 			Assets: []githubReleaseAsset{
 				{
-					Name:               "xqu-panel_2.34_linux_amd64.tar.gz",
+					Name:               "x-panel_2.31_linux_amd64.tar.gz",
 					Size:               12000000,
-					BrowserDownloadURL: "https://github.com/kermit6060-png/X-Panel/releases/download/v2.31/xqu-panel_2.34_linux_amd64.tar.gz",
+					BrowserDownloadURL: "https://github.com/kermit6060-png/X-Panel/releases/download/v2.31/x-panel_2.31_linux_amd64.tar.gz",
 				},
 			},
 		},

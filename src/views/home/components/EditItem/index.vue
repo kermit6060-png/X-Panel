@@ -439,6 +439,7 @@ async function editApi() {
       urlTitle: persistedUrlTitle,
       lanUrl: cleanedExtraLinks[0]?.url || '',
       extraLinks: cleanedExtraLinks,
+      description: (model.value.description || '').trim().slice(0, 50),
       note: (model.value.note || '').slice(0, MAX_NOTE_LENGTH),
       icon: sanitizedIcon,
     }
@@ -643,6 +644,7 @@ watch(() => props.visible, (newValue) => {
   <RoundCardModal
     v-model:show="show"
     size="small"
+    :mask-closable="false"
     style="width: min(660px, 94vw);"
     :title="modalTitle"
   >
@@ -1087,6 +1089,7 @@ watch(() => props.visible, (newValue) => {
   min-height: 356px;
   max-height: min(68dvh, 600px);
   overflow-y: auto;
+  scrollbar-gutter: stable;
   margin-right: -6px;
   padding-right: 6px;
 }

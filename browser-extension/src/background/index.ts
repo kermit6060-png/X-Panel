@@ -1,25 +1,46 @@
 import type {
   GroupType,
+  PageToastAction,
+  PageToastPayload,
+  PageToastVariant,
   PanelGroupWithItems,
   RuntimeRequest,
+  SyncDedupMode,
   SyncImportResult,
 } from '@/shared/types'
 import { resolveLang, translate } from '@/shared/i18n'
 import {
+  buildContextMenuPlan,
+  CTX_NOT_CONNECTED_ID,
+  extractToastDisplayHost,
+  findDuplicateItemInTypeGroups,
+  parseGroupMenuItemId,
+  resolveContextSaveTarget,
+} from '@/shared/contextMenu'
+import {
+  clearAutoReloadedVersion,
   clearSession,
+  clearUpdateCache,
+  getAutoReloadedVersion,
   getGroupsCache,
   getLastPanelOrigin,
   getPreferences,
   getSession,
+  setAutoReloadedVersion,
   setGroupsCache,
   updatePreferences,
 } from '@/shared/storage'
 import {
-  extractTitlePrefix,
-  formatUrlToRoot,
   isSupportedPageUrl,
-  normalizeNavigationUrl,
 } from '@/shared/url'
+import { isTrustedExtensionDownloadUrl, normalizeVersion } from '@/shared/update'
+import { isAllowedBrowserSettingsUrl } from '@/shared/browserInfo'
+import { resolveEffectiveNewTabUrl, shouldRedirectCreatedTab } from '@/shared/newTab'
+import {
+  POPUP_LIFECYCLE_PORT,
+  shouldAutoReloadOnPopupClose,
+  type PopupLifecycleMessage,
+} from '@/shared/reloadGuard'
 import {
   fetchGroupsWithItems,
   fetchSiteFaviconServer,
@@ -35,41 +56,179 @@ import {
   listOpenPanelTabs,
   notifyPanelTabsDataUpdated,
   probeOpenTabsForPanel,
+  reinjectOpenPanelTabs,
   syncPanelRadiusFromServer,
   syncPanelSettingsFromOpenTab,
   syncPanelSettingsToPreferences,
+  syncPanelUserProfileFromServer,
 } from './session'
+import {
+  checkExtensionUpdate,
+  getInstalledExtensionVersion,
+  getValidCachedUpdateInfo,
+} from './updateChecker'
 
-const CTX_ROOT_ID = 'x-panel-ctx-root'
-const CTX_WEBSITE_ID = 'x-panel-ctx-website'
-const CTX_WEBPAGE_ID = 'x-panel-ctx-webpage'
+const CONTEXT_MENU_BG_REFRESH_TTL_MS = 30_000
 
-async function rebuildContextMenus(): Promise<void> {
-  const prefs = await getPreferences()
-  const lang = resolveLang(prefs.lang)
+let lastMenuSignature = ''
+let lastBgMenuFetchAt = 0
+let lastActiveTabOrigin = ''
+let menuRebuildQueue: Promise<void> = Promise.resolve()
+
+function createContextMenuItem(props: chrome.contextMenus.CreateProperties): Promise<void> {
+  return new Promise((resolve) => {
+    try {
+      chrome.contextMenus.create(props, () => {
+        void chrome.runtime.lastError
+        resolve()
+      })
+    }
+    catch {
+      resolve()
+    }
+  })
+}
+
+async function applyContextMenuPlan(
+  plan: ReturnType<typeof buildContextMenuPlan>,
+  forceRebuild = false,
+): Promise<void> {
+  if (!forceRebuild && plan.signature === lastMenuSignature)
+    return
   try {
     await chrome.contextMenus.removeAll()
-    chrome.contextMenus.create({
-      id: CTX_ROOT_ID,
-      title: translate(lang, 'ctxRoot'),
-      contexts: ['page', 'link'],
-    })
-    chrome.contextMenus.create({
-      id: CTX_WEBSITE_ID,
-      parentId: CTX_ROOT_ID,
-      title: translate(lang, 'ctxWebsite'),
-      contexts: ['page', 'link'],
-    })
-    chrome.contextMenus.create({
-      id: CTX_WEBPAGE_ID,
-      parentId: CTX_ROOT_ID,
-      title: translate(lang, 'ctxWebpage'),
-      contexts: ['page', 'link'],
-    })
+    for (const entry of plan.entries) {
+      await createContextMenuItem({
+        id: entry.id,
+        ...(entry.parentId ? { parentId: entry.parentId } : {}),
+        title: entry.title,
+        enabled: entry.enabled !== false,
+        contexts: entry.contexts,
+      })
+    }
+    lastMenuSignature = plan.signature
   }
   catch {
-    // ignore
+    // ignore contextMenus rebuild error
   }
+}
+
+async function doRebuildContextMenus(options: {
+  forceFetch?: boolean
+  forceRebuild?: boolean
+} = {}): Promise<void> {
+  const [prefs, session] = await Promise.all([
+    getPreferences(),
+    getSession(),
+  ])
+  const lang = resolveLang(prefs.lang)
+
+  if (!session) {
+    const plan = buildContextMenuPlan({
+      connected: false,
+      lang,
+      websiteGroups: [],
+      webpageGroups: [],
+    })
+    await applyContextMenuPlan(plan, options.forceRebuild)
+    return
+  }
+
+  const cache = await getGroupsCache(session.origin)
+  let websiteGroups = cache?.website
+  let webpageGroups = cache?.webpage
+
+  const needFetch = Boolean(options.forceFetch) || !websiteGroups || !webpageGroups
+  if (needFetch) {
+    lastBgMenuFetchAt = Date.now()
+    const [webRes, pageRes] = await Promise.allSettled([
+      fetchGroupsWithItems(session, 'website', lang),
+      fetchGroupsWithItems(session, 'webpage', lang),
+    ])
+
+    const webAuthFailed = webRes.status === 'rejected'
+      && webRes.reason instanceof PanelApiError
+      && webRes.reason.kind === 'auth'
+    const pageAuthFailed = pageRes.status === 'rejected'
+      && pageRes.reason instanceof PanelApiError
+      && pageRes.reason.kind === 'auth'
+
+    if (webAuthFailed || pageAuthFailed) {
+      await clearSession()
+      const disconnectedPlan = buildContextMenuPlan({
+        connected: false,
+        lang,
+        websiteGroups: [],
+        webpageGroups: [],
+      })
+      await applyContextMenuPlan(disconnectedPlan, true)
+      return
+    }
+
+    let updated = false
+    if (webRes.status === 'fulfilled') {
+      websiteGroups = webRes.value
+      updated = true
+    }
+    if (pageRes.status === 'fulfilled') {
+      webpageGroups = pageRes.value
+      updated = true
+    }
+
+    if (updated) {
+      const latestCache = (await getGroupsCache(session.origin)) || {
+        origin: session.origin,
+        updatedAt: Date.now(),
+      }
+      await setGroupsCache({
+        ...latestCache,
+        origin: session.origin,
+        ...(websiteGroups ? { website: websiteGroups } : {}),
+        ...(webpageGroups ? { webpage: webpageGroups } : {}),
+        updatedAt: Date.now(),
+      })
+    }
+  }
+
+  const plan = buildContextMenuPlan({
+    connected: true,
+    lang,
+    websiteGroups: websiteGroups || [],
+    webpageGroups: webpageGroups || [],
+  })
+  await applyContextMenuPlan(plan, options.forceRebuild)
+}
+
+function rebuildContextMenus(options: {
+  forceFetch?: boolean
+  forceRebuild?: boolean
+} = {}): Promise<void> {
+  const next = menuRebuildQueue
+    .catch(() => {})
+    .then(() => doRebuildContextMenus(options))
+  menuRebuildQueue = next.catch(() => {})
+  return next
+}
+
+async function maybeRefreshContextMenusInBackground(forceFromPanelSwitch = false): Promise<void> {
+  const now = Date.now()
+  if (!forceFromPanelSwitch && now - lastBgMenuFetchAt < CONTEXT_MENU_BG_REFRESH_TTL_MS)
+    return
+  const session = await getSession()
+  if (!session)
+    return
+  if (!forceFromPanelSwitch) {
+    const cache = await getGroupsCache(session.origin)
+    if (cache?.website && cache?.webpage && now - cache.updatedAt < CONTEXT_MENU_BG_REFRESH_TTL_MS) {
+      lastBgMenuFetchAt = cache.updatedAt
+      if (!lastMenuSignature) {
+        await rebuildContextMenus({ forceFetch: false })
+      }
+      return
+    }
+  }
+  lastBgMenuFetchAt = now
+  await rebuildContextMenus({ forceFetch: true })
 }
 
 async function flashBadge(text: string, color: string, tabId?: number): Promise<void> {
@@ -82,6 +241,94 @@ async function flashBadge(text: string, color: string, tabId?: number): Promise<
   }
   catch {
     // ignore
+  }
+}
+
+async function sendPageToastToTab(
+  tabId: number | undefined,
+  tabUrl: string | undefined,
+  payload: PageToastPayload,
+): Promise<boolean> {
+  if (typeof tabId !== 'number')
+    return false
+  if (tabUrl && !isSupportedPageUrl(tabUrl))
+    return false
+
+  try {
+    const resp = (await chrome.tabs.sendMessage(tabId, {
+      type: 'ANGE_SW_PAGE_TOAST',
+      payload,
+    })) as { ok?: boolean } | undefined
+    if (resp?.ok)
+      return true
+  }
+  catch {
+    // 旧标签页在安装/重载扩展前已打开，按需热补注入内容脚本后重试一次
+    if (!chrome.scripting?.executeScript)
+      return false
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        files: ['bridge.content.js'],
+      })
+      await new Promise(resolve => setTimeout(resolve, 45))
+      const retryResp = (await chrome.tabs.sendMessage(tabId, {
+        type: 'ANGE_SW_PAGE_TOAST',
+        payload,
+      })) as { ok?: boolean } | undefined
+      return Boolean(retryResp?.ok)
+    }
+    catch {
+      return false
+    }
+  }
+  return false
+}
+
+async function notifyTabToast(params: {
+  tabId?: number
+  tabUrl?: string
+  id: string
+  variant: PageToastVariant
+  message: string
+  detail?: string
+  actionLabel?: string
+  action?: PageToastAction
+  durationMs?: number
+  fallbackBadge?: boolean
+}): Promise<boolean> {
+  const prefs = await getPreferences()
+  const lang = resolveLang(prefs.lang)
+  const shown = await sendPageToastToTab(params.tabId, params.tabUrl, {
+    id: params.id,
+    variant: params.variant,
+    message: params.message,
+    detail: params.detail,
+    theme: prefs.theme,
+    globalRadiusEnabled: prefs.globalRadiusEnabled,
+    globalRadiusPx: prefs.globalRadiusPx,
+    durationMs: params.durationMs,
+    actionLabel: params.actionLabel,
+    action: params.action,
+    dismissLabel: translate(lang, 'toastDismissAria'),
+  })
+
+  if (!shown && params.fallbackBadge !== false && params.variant !== 'loading') {
+    const badgeText = params.variant === 'success' ? '✓' : '!'
+    const badgeColor = params.variant === 'success'
+      ? '#15803D'
+      : params.variant === 'warning'
+        ? '#B45309'
+        : '#B91C1C'
+    await flashBadge(badgeText, badgeColor, params.tabId)
+  }
+  return shown
+}
+
+async function openPanelTabFallback(): Promise<void> {
+  const target = (await getSession())?.origin || (await getLastPanelOrigin())
+  if (target && isSupportedPageUrl(target)) {
+    await chrome.tabs.create({ url: target }).catch(() => {})
   }
 }
 
@@ -121,42 +368,144 @@ async function getGroupsWithCache(
   }
 }
 
+async function handleContextMenuNotConnectedClick(tab?: chrome.tabs.Tab): Promise<void> {
+  const prefs = await getPreferences()
+  const lang = resolveLang(prefs.lang)
+  const toastId = `ctx-connect-${Date.now()}`
+
+  const probed = await probeOpenTabsForPanel()
+  if (probed) {
+    await rebuildContextMenus({ forceFetch: true })
+    await notifyTabToast({
+      tabId: tab?.id,
+      tabUrl: tab?.url,
+      id: toastId,
+      variant: 'success',
+      message: translate(lang, 'toastConnectedRefresh'),
+    })
+    return
+  }
+
+  const shown = await notifyTabToast({
+    tabId: tab?.id,
+    tabUrl: tab?.url,
+    id: toastId,
+    variant: 'error',
+    message: translate(lang, 'toastNotConnected'),
+    actionLabel: translate(lang, 'toastOpenPanelBtn'),
+    action: 'open_panel',
+  })
+  if (!shown) {
+    await openPanelTabFallback()
+  }
+}
+
 async function handleContextMenuQuickSave(
   targetType: GroupType,
+  targetGroupId: number,
   info: chrome.contextMenus.OnClickData,
   tab?: chrome.tabs.Tab,
 ): Promise<void> {
+  const prefs = await getPreferences()
+  const lang = resolveLang(prefs.lang)
+  const toastId = `ctx-save-${Date.now()}-${targetGroupId}`
+  const typeLabel = translate(lang, targetType === 'website' ? 'websiteNav' : 'webpageFav')
+
   const session = (await getSession()) || (await probeOpenTabsForPanel())
   if (!session) {
-    await flashBadge('!', '#B45309', tab?.id)
+    void rebuildContextMenus()
+    await notifyTabToast({
+      tabId: tab?.id,
+      tabUrl: tab?.url,
+      id: toastId,
+      variant: 'error',
+      message: translate(lang, 'toastNotConnected'),
+      actionLabel: translate(lang, 'toastOpenPanelBtn'),
+      action: 'open_panel',
+    })
     return
   }
 
-  const rawUrl = info.linkUrl || info.pageUrl || tab?.url || ''
-  if (!isSupportedPageUrl(rawUrl)) {
-    await flashBadge('!', '#B45309', tab?.id)
+  const target = resolveContextSaveTarget(targetType, {
+    linkUrl: info.linkUrl,
+    pageUrl: info.pageUrl,
+    tabUrl: tab?.url,
+    selectionText: info.selectionText,
+    tabTitle: tab?.title,
+  })
+  if (!target) {
+    await notifyTabToast({
+      tabId: tab?.id,
+      tabUrl: tab?.url,
+      id: toastId,
+      variant: 'warning',
+      message: translate(lang, 'toastUnsupportedPage'),
+    })
     return
   }
 
-  const finalUrl = targetType === 'website' ? formatUrlToRoot(rawUrl) : normalizeNavigationUrl(rawUrl)
-  const rawTitle = info.linkUrl
-    ? (info.selectionText?.trim() || extractTitlePrefix(finalUrl) || finalUrl)
-    : (tab?.title?.trim() || extractTitlePrefix(finalUrl) || finalUrl)
+  let finished = false
+  let loadingTimer: ReturnType<typeof setTimeout> | null = null
+  const clearLoadingTimer = () => {
+    finished = true
+    if (loadingTimer !== null) {
+      clearTimeout(loadingTimer)
+      loadingTimer = null
+    }
+  }
 
   try {
-    const prefs = await getPreferences()
-    const lang = resolveLang(prefs.lang)
-    const groups = await getGroupsWithCache(targetType, false)
-    const rememberedId = targetType === 'website' ? prefs.lastWebsiteGroupId : prefs.lastWebpageGroupId
-    const chosenGroup = groups.find(g => g.id === rememberedId) || groups[0]
+    let groups = await getGroupsWithCache(targetType, false)
+    if (!groups.some(g => g.id === targetGroupId)) {
+      groups = await getGroupsWithCache(targetType, true)
+    }
+
+    const chosenGroup = groups.find(g => g.id === targetGroupId)
     if (!chosenGroup) {
-      await flashBadge('!', '#B45309', tab?.id)
+      void rebuildContextMenus({ forceFetch: true })
+      await notifyTabToast({
+        tabId: tab?.id,
+        tabUrl: tab?.url,
+        id: toastId,
+        variant: 'warning',
+        message: translate(lang, 'toastGroupMissing'),
+      })
       return
     }
 
+    const duplicate = findDuplicateItemInTypeGroups(targetType, target.finalUrl, groups)
+    if (duplicate) {
+      await notifyTabToast({
+        tabId: tab?.id,
+        tabUrl: tab?.url,
+        id: toastId,
+        variant: 'warning',
+        message: translate(lang, 'toastDuplicateInTypeGroup', {
+          type: typeLabel,
+          group: duplicate.group.title,
+        }),
+        detail: target.displayHost,
+      })
+      return
+    }
+
+    loadingTimer = setTimeout(() => {
+      loadingTimer = null
+      if (finished)
+        return
+      void notifyTabToast({
+        tabId: tab?.id,
+        tabUrl: tab?.url,
+        id: toastId,
+        variant: 'loading',
+        message: translate(lang, 'toastSaving', { group: chosenGroup.title }),
+        fallbackBadge: false,
+      })
+    }, 150)
+
     const icon = await resolveSingleItemIcon(session, {
-      title: rawTitle,
-      url: finalUrl,
+      title: target.title,
+      url: target.finalUrl,
       favIconUrl: info.linkUrl ? undefined : tab?.favIconUrl,
       lang,
     })
@@ -164,8 +513,9 @@ async function handleContextMenuQuickSave(
     await saveItemIcon(
       session,
       {
-        title: rawTitle,
-        url: finalUrl,
+        id: 0,
+        title: target.title,
+        url: target.finalUrl,
         itemIconGroupId: chosenGroup.id,
         icon,
         openMethod: 2,
@@ -173,39 +523,238 @@ async function handleContextMenuQuickSave(
       lang,
     )
 
-    await getGroupsWithCache(targetType, true).catch(() => {})
-    await notifyPanelTabsDataUpdated(session.origin, { action: 'quick_add', count: 1 })
-    await flashBadge('✓', '#15803D', tab?.id)
+    clearLoadingTimer()
+
+    await updatePreferences({
+      lastTargetType: targetType,
+      ...(targetType === 'website'
+        ? { lastWebsiteGroupId: chosenGroup.id }
+        : { lastWebpageGroupId: chosenGroup.id }),
+    })
+
+    void getGroupsWithCache(targetType, true).catch(() => {})
+    void notifyPanelTabsDataUpdated(session.origin, { action: 'quick_add', count: 1 })
+    await notifyTabToast({
+      tabId: tab?.id,
+      tabUrl: tab?.url,
+      id: toastId,
+      variant: 'success',
+      message: translate(lang, 'toastSavedInTypeGroup', {
+        type: typeLabel,
+        group: chosenGroup.title,
+      }),
+      detail: target.displayHost,
+    })
   }
   catch (err) {
-    if (err instanceof PanelApiError && err.kind === 'auth')
+    clearLoadingTimer()
+    if (err instanceof PanelApiError && err.kind === 'auth') {
       await clearSession()
-    await flashBadge('!', '#B91C1C', tab?.id)
+      void rebuildContextMenus()
+      await notifyTabToast({
+        tabId: tab?.id,
+        tabUrl: tab?.url,
+        id: toastId,
+        variant: 'error',
+        message: translate(lang, 'errSessionExpired'),
+        actionLabel: translate(lang, 'toastOpenPanelBtn'),
+        action: 'open_panel',
+      })
+      return
+    }
+
+    if (err instanceof PanelApiError && err.kind === 'business') {
+      if (/group no access/i.test(err.message)) {
+        void rebuildContextMenus({ forceFetch: true })
+        await notifyTabToast({
+          tabId: tab?.id,
+          tabUrl: tab?.url,
+          id: toastId,
+          variant: 'warning',
+          message: translate(lang, 'toastGroupMissing'),
+        })
+        return
+      }
+      if (/已存在|重复|duplicate/i.test(err.message)) {
+        const refreshed = await getGroupsWithCache(targetType, true).catch(() => [])
+        const dup = findDuplicateItemInTypeGroups(targetType, target.finalUrl, refreshed)
+        await notifyTabToast({
+          tabId: tab?.id,
+          tabUrl: tab?.url,
+          id: toastId,
+          variant: 'warning',
+          message: dup
+            ? translate(lang, 'toastDuplicateInTypeGroup', { type: typeLabel, group: dup.group.title })
+            : err.message,
+          detail: target.displayHost,
+        })
+        return
+      }
+      await notifyTabToast({
+        tabId: tab?.id,
+        tabUrl: tab?.url,
+        id: toastId,
+        variant: 'error',
+        message: err.message || translate(lang, 'errUnknown'),
+      })
+      return
+    }
+
+    const message = err instanceof PanelApiError && err.kind === 'network'
+      ? translate(lang, 'errNetwork')
+      : (err instanceof Error && err.message ? err.message : translate(lang, 'errUnknown'))
+    await notifyTabToast({
+      tabId: tab?.id,
+      tabUrl: tab?.url,
+      id: toastId,
+      variant: 'error',
+      message,
+    })
   }
 }
 
 chrome.runtime.onInstalled.addListener(() => {
-  void rebuildContextMenus()
-  void probeOpenTabsForPanel()
+  void clearAutoReloadedVersion().catch(() => {})
+  void rebuildContextMenus({ forceFetch: true, forceRebuild: true })
+  void reinjectOpenPanelTabs().finally(() => {
+    void probeOpenTabsForPanel().then(() => rebuildContextMenus({ forceFetch: true }))
+  })
 })
 
 chrome.runtime.onStartup.addListener(() => {
-  void rebuildContextMenus()
-  void probeOpenTabsForPanel()
+  void rebuildContextMenus({ forceFetch: true, forceRebuild: true })
+  void probeOpenTabsForPanel().then(() => rebuildContextMenus({ forceFetch: true }))
+})
+
+chrome.tabs.onActivated.addListener((activeInfo) => {
+  void (async () => {
+    const prevOrigin = lastActiveTabOrigin
+    let nextOrigin = ''
+    try {
+      const tab = await chrome.tabs.get(activeInfo.tabId)
+      if (tab?.url && isSupportedPageUrl(tab.url)) {
+        nextOrigin = new URL(tab.url).origin
+      }
+    }
+    catch {
+      // ignore
+    }
+    lastActiveTabOrigin = nextOrigin
+    const session = await getSession()
+    const leftPanelTab = Boolean(session && prevOrigin && prevOrigin === session.origin && nextOrigin !== session.origin)
+    await maybeRefreshContextMenusInBackground(leftPanelTab)
+  })()
+})
+
+chrome.windows.onFocusChanged.addListener((windowId) => {
+  if (windowId !== chrome.windows.WINDOW_ID_NONE) {
+    void maybeRefreshContextMenusInBackground()
+  }
+})
+
+// 方案 A：动态监听新建空白页签，开启「新建页签打开」时原地跳转至当前面板或用户指定页面
+chrome.tabs.onCreated.addListener((tab) => {
+  if (!shouldRedirectCreatedTab(tab) || typeof tab.id !== 'number')
+    return
+  const tabId = tab.id
+  void (async () => {
+    try {
+      const [prefs, session, lastPanelOrigin] = await Promise.all([
+        getPreferences(),
+        getSession(),
+        getLastPanelOrigin(),
+      ])
+      const targetUrl = resolveEffectiveNewTabUrl({
+        enabled: prefs.newTabEnabled,
+        customUrl: prefs.newTabUrl,
+        sessionOrigin: session?.origin || '',
+        lastPanelOrigin,
+      })
+      if (!targetUrl)
+        return
+      await chrome.tabs.update(tabId, { url: targetUrl })
+    }
+    catch {
+      // 忽略标签页已关闭等瞬态异常
+    }
+  })()
+})
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== POPUP_LIFECYCLE_PORT)
+    return
+
+  let armedTargetVersion = ''
+
+  port.onMessage.addListener((rawMsg: unknown) => {
+    const msg = rawMsg as PopupLifecycleMessage | null
+    if (!msg || typeof msg !== 'object')
+      return
+    if (msg.type === 'ARM_RELOAD_ON_CLOSE') {
+      armedTargetVersion = normalizeVersion(msg.targetVersion || '')
+    }
+    else if (msg.type === 'CANCEL_ARMED_RELOAD') {
+      armedTargetVersion = ''
+    }
+  })
+
+  port.onDisconnect.addListener(() => {
+    const targetVersion = armedTargetVersion
+    armedTargetVersion = ''
+    if (!targetVersion)
+      return
+
+    void (async () => {
+      try {
+        const runtimeVersion = getInstalledExtensionVersion()
+        const lastAutoReloadedVersion = await getAutoReloadedVersion()
+        if (!shouldAutoReloadOnPopupClose({
+          pendingVersion: targetVersion,
+          runtimeVersion,
+          lastAutoReloadedVersion,
+        })) {
+          return
+        }
+        // 先写入已自动重载标记与清理旧更新缓存，再延迟静默重载，确保同一版本最多自动触发一次
+        await setAutoReloadedVersion(targetVersion)
+        await clearUpdateCache().catch(() => {})
+        setTimeout(() => {
+          try {
+            chrome.runtime.reload()
+          }
+          catch {
+            // ignore reload throttle error
+          }
+        }, 120)
+      }
+      catch {
+        // ignore silent auto-reload failure
+      }
+    })()
+  })
 })
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName === 'local' && changes.ange_panel_preferences) {
-    void rebuildContextMenus()
+  if (areaName !== 'local')
+    return
+  if (changes.ange_panel_session) {
+    const hasSession = Boolean(changes.ange_panel_session.newValue)
+    void rebuildContextMenus({ forceFetch: hasSession })
+    return
+  }
+  if (changes.ange_panel_groups_cache || changes.ange_panel_preferences) {
+    void rebuildContextMenus({ forceFetch: false })
   }
 })
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId === CTX_WEBSITE_ID) {
-    void handleContextMenuQuickSave('website', info, tab)
+  if (info.menuItemId === CTX_NOT_CONNECTED_ID) {
+    void handleContextMenuNotConnectedClick(tab)
+    return
   }
-  else if (info.menuItemId === CTX_WEBPAGE_ID) {
-    void handleContextMenuQuickSave('webpage', info, tab)
+  const parsed = parseGroupMenuItemId(info.menuItemId)
+  if (parsed) {
+    void handleContextMenuQuickSave(parsed.groupType, parsed.groupId, info, tab)
   }
 })
 
@@ -216,10 +765,12 @@ async function dispatchMessage(msg: RuntimeRequest): Promise<unknown> {
         origin: msg.origin,
         token: msg.token,
         username: msg.username,
+        role: msg.role,
         theme: msg.theme,
         language: msg.language,
         globalRadiusEnabled: msg.globalRadiusEnabled,
         globalRadiusPx: msg.globalRadiusPx,
+        extensionSlogan: msg.extensionSlogan,
       })
     }
 
@@ -230,6 +781,7 @@ async function dispatchMessage(msg: RuntimeRequest): Promise<unknown> {
         await syncPanelSettingsToPreferences(msg.theme, msg.language, {
           globalRadiusEnabled: msg.globalRadiusEnabled,
           globalRadiusPx: msg.globalRadiusPx,
+          extensionSlogan: msg.extensionSlogan,
         })
       }
       return { ok: true }
@@ -242,16 +794,18 @@ async function dispatchMessage(msg: RuntimeRequest): Promise<unknown> {
 
     case 'DISCONNECT_SESSION': {
       await clearSession()
+      await updatePreferences({ extensionSlogan: '' })
       return { ok: true }
     }
 
     case 'GET_STATE': {
-      const [session, lastPanelOrigin, preferences] = await Promise.all([
+      const [session, lastPanelOrigin, preferences, updateInfo] = await Promise.all([
         getSession(),
         getLastPanelOrigin(),
         getPreferences(),
+        getValidCachedUpdateInfo(),
       ])
-      return { ok: true, session, lastPanelOrigin, preferences }
+      return { ok: true, session, lastPanelOrigin, preferences, updateInfo }
     }
 
     case 'PROBE_OPEN_TABS': {
@@ -273,10 +827,12 @@ async function dispatchMessage(msg: RuntimeRequest): Promise<unknown> {
         origin: msg.origin,
         token: msg.token,
         username: msg.username,
+        role: msg.role,
         theme: msg.theme,
         language: msg.language,
         globalRadiusEnabled: msg.globalRadiusEnabled,
         globalRadiusPx: msg.globalRadiusPx,
+        extensionSlogan: msg.extensionSlogan,
       })
       if (!paired.connected || !paired.session) {
         throw new PanelApiError('auth', paired.reason || 'Failed to verify panel session')
@@ -316,6 +872,57 @@ async function dispatchMessage(msg: RuntimeRequest): Promise<unknown> {
       return { ok: false }
     }
 
+    case 'CHECK_EXTENSION_UPDATE': {
+      try {
+        const updateInfo = await checkExtensionUpdate(Boolean(msg.force))
+        return { ok: true, updateInfo }
+      }
+      catch (err) {
+        throw new PanelApiError('network', err instanceof Error ? err.message : 'Update check failed')
+      }
+    }
+
+    case 'OPEN_EXTENSION_DOWNLOAD': {
+      const target = (msg.url || '').trim()
+      if (target && isTrustedExtensionDownloadUrl(target)) {
+        await chrome.tabs.create({ url: target })
+        return { ok: true }
+      }
+      return { ok: false }
+    }
+
+    case 'OPEN_BROWSER_SETTINGS': {
+      const target = (msg.url || '').trim()
+      const fallback = (msg.fallbackUrl || '').trim()
+      if (target && isAllowedBrowserSettingsUrl(target)) {
+        try {
+          await chrome.tabs.create({ url: target })
+          return { ok: true }
+        }
+        catch {
+          if (fallback && fallback !== target && isAllowedBrowserSettingsUrl(fallback)) {
+            try {
+              await chrome.tabs.create({ url: fallback })
+              return { ok: true }
+            }
+            catch {
+              return { ok: false }
+            }
+          }
+        }
+      }
+      else if (fallback && isAllowedBrowserSettingsUrl(fallback)) {
+        try {
+          await chrome.tabs.create({ url: fallback })
+          return { ok: true }
+        }
+        catch {
+          return { ok: false }
+        }
+      }
+      return { ok: false }
+    }
+
     case 'FETCH_GROUPS': {
       const groups = await getGroupsWithCache(msg.groupType, Boolean(msg.forceRefresh))
       return { ok: true, groups }
@@ -326,12 +933,13 @@ async function dispatchMessage(msg: RuntimeRequest): Promise<unknown> {
       if (!session)
         return { ok: false }
       try {
-        const [, radius] = await Promise.all([
-          syncPanelSettingsFromOpenTab(session.origin),
+        await syncPanelSettingsFromOpenTab(session.origin, session.token)
+        const [radius, refreshedSession] = await Promise.all([
           syncPanelRadiusFromServer(session),
+          syncPanelUserProfileFromServer(session),
         ])
         const preferences = await getPreferences()
-        return { ok: true, radius, preferences }
+        return { ok: true, radius, preferences, session: refreshedSession }
       }
       catch (err) {
         if (err instanceof PanelApiError && err.kind === 'auth')
@@ -393,10 +1001,29 @@ async function dispatchMessage(msg: RuntimeRequest): Promise<unknown> {
             : { lastWebpageGroupId: payload.groupId }),
         })
 
+        const cache = await getGroupsCache(session.origin)
+        const groupTitle = cache?.[payload.targetType]?.find(g => g.id === payload.groupId)?.title || ''
+        const typeLabel = translate(lang, payload.targetType === 'website' ? 'websiteNav' : 'webpageFav')
+        let toastShown = false
+        if (typeof payload.tabId === 'number') {
+          const tab = await chrome.tabs.get(payload.tabId).catch(() => undefined)
+          toastShown = await notifyTabToast({
+            tabId: payload.tabId,
+            tabUrl: tab?.url,
+            id: `popup-save-${Date.now()}-${payload.groupId}`,
+            variant: 'success',
+            message: groupTitle
+              ? translate(lang, 'toastSavedInTypeGroup', { type: typeLabel, group: groupTitle })
+              : translate(lang, 'savedSuccess', { group: typeLabel }),
+            detail: extractToastDisplayHost(payload.url),
+            fallbackBadge: false,
+          })
+        }
+
         void getGroupsWithCache(payload.targetType, true).catch(() => {})
         void notifyPanelTabsDataUpdated(session.origin, { action: 'quick_add', count: 1 })
 
-        return { ok: true, item: saved }
+        return { ok: true, item: saved, toastShown }
       }
       catch (err) {
         if (err instanceof PanelApiError && err.kind === 'auth')
@@ -413,6 +1040,8 @@ async function dispatchMessage(msg: RuntimeRequest): Promise<unknown> {
       const lang = resolveLang(prefs.lang)
 
       try {
+        const targetType: GroupType = msg.payload.targetType === 'webpage' ? 'webpage' : 'website'
+        const dedupMode: SyncDedupMode = msg.payload.dedupMode === 'url' ? 'url' : 'domain'
         const allItems = msg.payload.folders.flatMap(f => f.items)
         const { iconsByUrl, uploadedCount, textFallbackCount } = await resolveBatchIconsForSync(
           session,
@@ -425,7 +1054,7 @@ async function dispatchMessage(msg: RuntimeRequest): Promise<unknown> {
           .map(f => ({
             title: f.title,
             icon: 'lucide:folder',
-            groupType: 'website' as const,
+            groupType: targetType,
             isPrivate: false,
             items: f.items.map(it => ({
               title: it.title,
@@ -435,9 +1064,9 @@ async function dispatchMessage(msg: RuntimeRequest): Promise<unknown> {
             })),
           }))
 
-        const stats = await importAppendGroups(session, importGroups, lang)
+        const stats = await importAppendGroups(session, importGroups, lang, dedupMode)
         await updatePreferences({ lastBookmarkSource: msg.payload.sourceKey })
-        void getGroupsWithCache('website', true).catch(() => {})
+        void getGroupsWithCache(targetType, true).catch(() => {})
         if (stats.items > 0) {
           void notifyPanelTabsDataUpdated(session.origin, {
             action: 'sync_bookmarks',

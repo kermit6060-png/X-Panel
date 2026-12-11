@@ -97,11 +97,20 @@ func ErrorParamFomat(ctx *gin.Context, errMsg string) {
 	// Error(ctx, "参数错误")
 }
 
-// // 返回错误 数据库
+// 返回错误 数据库
 func ErrorDatabase(ctx *gin.Context, errMsg string) {
-	// Error(ctx, global.Lang.GetAndInsert("common.db_error", "[", errMsg, "]"))
+	if global.Logger != nil {
+		method := ""
+		reqPath := ""
+		if ctx != nil && ctx.Request != nil {
+			method = ctx.Request.Method
+			if ctx.Request.URL != nil {
+				reqPath = ctx.Request.URL.Path
+			}
+		}
+		global.Logger.Errorf("database error [%s %s]: %s", method, reqPath, errMsg)
+	}
 	ErrorByCodeAndMsg(ctx, 1200, errMsg)
-
 }
 
 // 返回错误 数据记录未找到

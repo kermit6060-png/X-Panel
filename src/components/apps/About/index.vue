@@ -4,7 +4,8 @@ import { NButton, NModal, useMessage } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import type { UpdateCheckResult } from '@/api/system/about'
 import { applyUpdate, checkUpdate, get as getAboutInfo } from '@/api/system/about'
-import { useAuthStore } from '@/store'
+import { useAppStore, useAuthStore } from '@/store'
+import { PANEL_SLOGAN_MAX_LENGTH, sanitizeSloganText } from '@/utils/slogan'
 import srcGithub from '@/assets/about_image/github.png'
 
 interface ParsedNoteLine {
@@ -15,9 +16,13 @@ interface ParsedNoteLine {
 
 const { t } = useI18n()
 const ms = useMessage()
+const appStore = useAppStore()
 const authStore = useAuthStore()
+const effectivePanelSlogan = computed(() =>
+  sanitizeSloganText(appStore.panelSlogan, PANEL_SLOGAN_MAX_LENGTH) || t('apps.about.slogan'),
+)
 
-const versionName = ref('2.27')
+const versionName = ref('2.52')
 const runtimeEnv = ref('')
 const osRelease = ref('')
 const archLabel = ref('')
@@ -206,7 +211,7 @@ function handleCancelUpdate() {
 }
 
 function handleOpenReleasePage() {
-  const url = updateInfo.value?.releaseUrl || 'https://github.com/kermit6060-png/xqu-panel/releases'
+  const url = updateInfo.value?.releaseUrl || 'https://github.com/kermit6060-png/X-Panel/releases'
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 
@@ -223,6 +228,10 @@ onMounted(async () => {
       if (res.data.archLabel || res.data.goArch)
         archLabel.value = (res.data.archLabel || res.data.goArch || '').trim()
       canSelfUpdate.value = Boolean(res.data.canSelfUpdate)
+      appStore.setSlogans({
+        panelSlogan: typeof res.data.panelSlogan === 'string' ? res.data.panelSlogan : undefined,
+        extensionSlogan: typeof res.data.extensionSlogan === 'string' ? res.data.extensionSlogan : undefined,
+      })
     }
   }
   catch {
@@ -254,9 +263,12 @@ onUnmounted(() => {
       <h2 class="sp-about-name">
         X-Panel
       </h2>
-      <div class="flex items-center gap-2 mt-1">
+      <p class="sp-about-slogan">
+        {{ effectivePanelSlogan }}
+      </p>
+      <div class="flex items-center gap-2 mt-1.5">
         <a
-          href="https://github.com/kermit6060-png/xqu-panel/releases"
+          href="https://github.com/kermit6060-png/X-Panel/releases"
           target="_blank"
           rel="noopener noreferrer"
           class="sp-version-pill font-mono-tabular"
@@ -278,7 +290,7 @@ onUnmounted(() => {
     <div class="sp-about-divider" />
 
     <div class="sp-about-links">
-      <a href="https://github.com/kermit6060-png/xqu-panel" target="_blank" rel="noopener noreferrer" class="sp-community-chip">
+      <a href="https://github.com/kermit6060-png/X-Panel" target="_blank" rel="noopener noreferrer" class="sp-community-chip">
         <img class="w-4 h-4 object-contain" :src="srcGithub" alt="GitHub">
         <span>GitHub</span>
       </a>
@@ -419,6 +431,15 @@ onUnmounted(() => {
   font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--sp-ink);
+}
+
+.sp-about-slogan {
+  margin: 4px 0 2px;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  color: var(--sp-ink-secondary);
 }
 
 .sp-version-pill {
@@ -571,10 +592,18 @@ onUnmounted(() => {
 }
 
 .sp-about-divider {
-  width: 100%;
-  height: 1px;
-  background-color: var(--sp-border);
-  margin: 16px 0;
+  height: 0;
+  border: 0;
+  border-top: 1px solid var(--sp-border);
+  background: transparent;
+  margin: 16px 12px;
+}
+
+@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 2dppx) {
+  .sp-about-divider {
+    transform: scaleY(0.5);
+    transform-origin: top center;
+  }
 }
 
 .sp-about-links {
@@ -720,6 +749,7 @@ onUnmounted(() => {
 .sp-update-notes-box {
   max-height: 240px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 10px 12px;
   border-radius: var(--sp-ui-radius-sm);
   border: 1px solid var(--sp-border);

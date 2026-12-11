@@ -25,22 +25,24 @@ type LoginAppearance struct {
 	BackgroundMaskNumber float64 `json:"backgroundMaskNumber"`
 	BackgroundMaskLight  float64 `json:"backgroundMaskLight"`
 	BackgroundMaskDark   float64 `json:"backgroundMaskDark"`
-	GlobalRadiusEnabled  bool    `json:"globalRadiusEnabled"`
-	GlobalRadiusPx       int     `json:"globalRadiusPx"`
-	ControlBgOpacity     int     `json:"controlBgOpacity"`
+	GlobalRadiusEnabled   bool    `json:"globalRadiusEnabled"`
+	GlobalRadiusPx        int     `json:"globalRadiusPx"`
+	ControlBgOpacity      int     `json:"controlBgOpacity"`
+	ControlBgHoverOpacity int     `json:"controlBgHoverOpacity"`
 }
 
 func defaultLoginAppearance() LoginAppearance {
 	return LoginAppearance{
-		CleanCanvasMode:      false,
-		BackgroundImageSrc:   "",
-		BackgroundBlur:       20,
-		BackgroundMaskNumber: 0.1,
-		BackgroundMaskLight:  0.1,
-		BackgroundMaskDark:   0.6,
-		GlobalRadiusEnabled:  true,
-		GlobalRadiusPx:       16,
-		ControlBgOpacity:     35,
+		CleanCanvasMode:       false,
+		BackgroundImageSrc:    "",
+		BackgroundBlur:        20,
+		BackgroundMaskNumber:  0.1,
+		BackgroundMaskLight:   0.1,
+		BackgroundMaskDark:    0.6,
+		GlobalRadiusEnabled:   true,
+		GlobalRadiusPx:        16,
+		ControlBgOpacity:      40,
+		ControlBgHoverOpacity: 70,
 	}
 }
 
@@ -193,23 +195,24 @@ func loadLoginAppearance() LoginAppearance {
 	}
 	appearance.ControlBgOpacity = opacity
 
+	hoverFallback := opacity + 30
+	if hoverFallback > 100 {
+		hoverFallback = 100
+	}
+	hoverOpacity := int(math.Round(toFloat64(panelMap["controlBgHoverOpacity"], float64(hoverFallback))))
+	if hoverOpacity < 0 {
+		hoverOpacity = 0
+	} else if hoverOpacity > 100 {
+		hoverOpacity = 100
+	}
+	appearance.ControlBgHoverOpacity = hoverOpacity
+
 	return appearance
 }
 
 // isPublicVisitEnabled 仅返回是否已开放公开访问空间（布尔标志），绝不暴露公开账号 ID、用户名或私密配置。
 func isPublicVisitEnabled() bool {
-	if global.SystemSetting == nil || global.Db == nil {
-		return false
-	}
-	var userId *uint
-	if err := global.SystemSetting.GetValueByInterface(systemSetting.PANEL_PUBLIC_USER_ID, &userId); err != nil || userId == nil || *userId == 0 {
-		return false
-	}
-	var count int64
-	if err := global.Db.Model(&models.User{}).Where("id = ? AND status = ?", *userId, 1).Count(&count).Error; err != nil || count == 0 {
-		return false
-	}
-	return true
+	return systemSetting.IsPublicVisitEnabled(global.SystemSetting, global.Db)
 }
 
 func (a *Openness) LoginConfig(c *gin.Context) {
@@ -217,11 +220,15 @@ func (a *Openness) LoginConfig(c *gin.Context) {
 	if global.SystemSetting != nil {
 		_ = global.SystemSetting.GetValueByInterface(systemSetting.SYSTEM_APPLICATION, &cfg)
 	}
+	slogans := systemSetting.GetSloganConfig(global.SystemSetting)
 	apiReturn.SuccessData(c, gin.H{
 		"loginCaptcha":       cfg.LoginCaptcha,
 		"register":           cfg.Register,
 		"publicVisitEnabled": isPublicVisitEnabled(),
+		"multiAccountSwitch": systemSetting.IsMultiAccountSwitchEffective(global.SystemSetting, global.Db),
 		"loginAppearance":    loadLoginAppearance(),
+		"panelSlogan":        slogans.PanelSlogan,
+		"extensionSlogan":    slogans.ExtensionSlogan,
 	})
 }
 

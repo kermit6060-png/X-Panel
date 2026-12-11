@@ -1,16 +1,18 @@
-[[ 简体中文 ]](https://github.com/kermit6060-png/xqu-panel/blob/main/README.md) |
-[[ English ]](https://github.com/kermit6060-png/xqu-panel/blob/main/README_EN.md)
+[[ 简体中文 ]](https://github.com/kermit6060-png/X-Panel/blob/main/README.md) |
+[[ English ]](https://github.com/kermit6060-png/X-Panel/blob/main/README_EN.md)
 
 <div align="center">
 
 
 # X-Panel
 
-[![GitHub Release](https://img.shields.io/github/v/release/kermit6060-png/xqu-panel?color=0F766E&label=Release)](https://github.com/kermit6060-png/xqu-panel/releases)
-[![GitHub](https://img.shields.io/badge/GitHub-X--Panel-242424?logo=github)](https://github.com/kermit6060-png/xqu-panel)
-[![Docker](https://img.shields.io/badge/GHCR-Docker-1c7aed?logo=docker&logoColor=fff)](https://github.com/kermit6060-png/xqu-panel/pkgs/container/xqu-panel)
+[![GitHub Release](https://img.shields.io/github/v/release/kermit6060-png/X-Panel?color=0F766E&label=Release)](https://github.com/kermit6060-png/X-Panel/releases)
+[![GitHub](https://img.shields.io/badge/GitHub-X--Panel-242424?logo=github)](https://github.com/kermit6060-png/X-Panel)
+[![Docker](https://img.shields.io/badge/GHCR-Docker-1c7aed?logo=docker&logoColor=fff)](https://github.com/kermit6060-png/X-Panel/pkgs/container/x-panel)
 
 **A modern, lightweight, self-hosted website navigation & webpage bookmarks panel.**
+
+**Native support for Docker, Linux & OpenWrt, paired with an official Chrome / Edge MV3 browser extension.**
 
 <p align="center">
 </p>
@@ -73,7 +75,7 @@
   </tr>
 </table>
 
-- **One-Click Global Route Switching**: Ideal for services with WAN, LAN, mirror, or API console URLs. The topbar network menu detects multi-link entries automatically and lets you switch globally between `Default / 2nd / 3rd Link…` with persistent selection, a clear badge on non-default routes, and seamless fallback for single-link items.
+- **One-Click Global Route Switching & Multi-Link Manager**: Ideal for services with WAN, LAN, Tailscale, mirror, or API console URLs. The topbar switcher detects multi-link entries automatically and lets you switch globally across routes with persistent selection. Under **Settings → Multi-Link Manager**, the panel dynamically detects total link slots across all websites and bookmarks and lets you rename any slot (e.g., renaming `2nd link` to `LAN` or `Tailscale`) with live sync across desktop/mobile dropdowns and cloud config.
 - **Enhanced Context Menu**: Right-click any card to access its primary link (with custom short label) and all extra links with right-aligned one-click copy buttons, plus a cascading **Move to >** submenu for instant cross-group organization.
 
 ---
@@ -109,9 +111,9 @@
   </tr>
 </table>
 
-- **Full Visual Control**: Tune global corner radius (`0–30px`), control transparency (`0%–100%`), wallpaper blur (up to `40px`), and light/dark overlays using sliders or direct numeric inputs, paired with a wide uploaded wallpaper gallery.
+- **Full Visual Control**: Tune global corner radius (`0–30px`), control transparency (`0%–100%`), wallpaper blur (up to `40px`), and light/dark overlays using unified joined stepper sliders (`- | value unit | +`, following global corner radius with click, press-and-hold, and direct numeric input), paired with a wide uploaded wallpaper gallery.
 - **Fine-Grained Topbar & Layout Spacing**: Toggle the brand title and clock/date independently, customize font sizes, colors (with opacity), and bold weights individually, and dial in canvas width plus 8 spacing controls (margins, group gaps, and icon row/column gaps) to suit minimalist or high-density layouts.
-- **Clean, Well-Organized Settings**: Dedicated views for Theme & Language, Detailed Settings, drag-to-sort Group Management, File Manager, Backup/Restore, inline password updates, and Account Management.
+- **Clean, Well-Organized Settings**: Dedicated views for Theme & Language, Detailed Settings, drag-to-sort Group Management, Upload File Manager, Multi-Link Manager, Browser Extension, Backup/Import, Profile, About, and Account Management.
 
 ---
 
@@ -156,91 +158,141 @@
 
 ---
 
-### 8) Reliable Backup, Persistent Sessions & Full-Stack Security
+### 8) Reliable Backup, Public Space, In-App Hot Upgrade & Full-Stack Security
 
-- **Atomic Backup & Restore**: Full JSON export and `Append / Overwrite` import preserve group icons, descriptions, and display order. Overwrite import runs inside a single backend transaction with full validation and automatic rollback on failure.
-- **Fast Loading & Persistent Sign-In**: On-demand code splitting, layout-matched skeletons that minimize flicker, strong `ETag` caching with automatic post-upgrade cache cleanup, and persistent login sessions that revoke immediately upon sign-out or password change.
-- **Full-Stack Security**: `bcrypt` password hashing, IP + account brute-force rate limiting, strict SVG sanitization, SSRF protection, configurable trusted proxy allowlists, same-origin `iframe` isolation, and full security headers (`CSP`, `COOP`, `CORP`, `X-Frame-Options`, `Permissions-Policy`).
+- **Complete ZIP Backup & Migration**: Export and restore full ZIP archives (icons, wallpapers, groups, items, and appearance config) with `Append / Overwrite` modes inside an atomic backend transaction; also supports importing standard browser bookmark HTML files and migrating directly from legacy Sun-Panel backups.
+- **Public Guest Access & Private Group Isolation**: Mark any group as Public or Private; visitors can browse public groups and custom multi-link labels without signing in while private groups stay strictly isolated.
+- **In-App One-Click Hot Upgrade (Linux & OpenWrt)**: Check for new GitHub releases directly inside **Settings → About** and perform a safe, in-place binary upgrade and restart without SSH, alongside runtime platform, OS, and architecture details.
+- **Fast Loading & Full-Stack Security**: On-demand code splitting, layout-matched skeletons, automatic post-upgrade cache cleanup, `bcrypt` password hashing, IP + account brute-force rate limiting, strict SVG sanitization, SSRF protection, configurable trusted proxy allowlists, same-origin `iframe` isolation, and full security headers (`CSP`, `COOP`, `CORP`, `X-Frame-Options`, `Permissions-Policy`).
 
 ---
 
-## 🐳 Docker Deployment (Recommended)
+## 🧩 Official Browser Extension (Chrome / Edge)
+
+An open-source **Manifest V3** companion extension built for self-hosted X-Panel instances — zero telemetry, zero relay servers, communicating directly between your browser and your own server.
+
+<table>
+  <tr>
+    <td width="33.3%" align="center">
+      <img src="./doc/images/extension/ext-quick-add-en.png" width="100%" alt="X-Panel Extension Quick Add (Light)" /><br />
+      <sub>Quick Add (Website Nav / Webpages + Auto Favicon)</sub>
+    </td>
+    <td width="33.3%" align="center">
+      <img src="./doc/images/extension/ext-duplicate-dark-en.png" width="100%" alt="X-Panel Extension Duplicate Check (Dark)" /><br />
+      <sub>Smart Deduplication (Dark Sync + Inline Group Hint)</sub>
+    </td>
+    <td width="33.3%" align="center">
+      <img src="./doc/images/extension/ext-sync-bookmarks-en.png" width="100%" alt="X-Panel Extension Sync Bookmarks" /><br />
+      <sub>Sync Bookmarks (Auto-Merged Folders & Skip Existing)</sub>
+    </td>
+  </tr>
+</table>
+
+### Key Capabilities
+
+- **Zero-Config Auto Pairing & Live Appearance Sync**: Simply open and sign in to your X-Panel tab to pair automatically (no manual server URL or credentials needed); also supports scanning/switching multiple instances and automatically mirrors your panel's light/dark theme, language, and global corner radius.
+- **Quick Save Active Page (`Alt+S` or Right-Click)**: Save to Website Navigation (auto-trimmed root domain, click URL to toggle full path) or Webpages (full URL), with quick title helpers (`Page Title | Subdomain | Domain`), automatic favicon extraction & offline caching, and instant inline duplicate detection in the header.
+- **Folder-by-Folder Bookmark Sync**: Switch between Bookmarks Bar, Other Bookmarks, and Mobile Bookmarks, merge nested subfolders into top-level groups, select/invert/filter items, and automatically skip domains already saved in your panel.
+- **Independent Release & In-App Latest Detection**: Released independently via `ext-v*` tags; **Settings → Browser Extension** inside your panel automatically detects the latest GitHub extension package for one-click download and pairing.
+
+### Installation
+
+1. **Direct from Your Panel (Recommended)**: Sign in to X-Panel, open **Settings → Browser Extension**, click **Download Package (.zip)** (auto-resolves the latest `ext-v*` package from GitHub), and extract it to a permanent folder.
+2. **From GitHub Releases**: Download `x-panel-extension.zip` from the latest `ext-v*` tag on [GitHub Releases](https://github.com/kermit6060-png/X-Panel/releases) and extract it.
+3. **Load in Browser**: Open `chrome://extensions/` or `edge://extensions/`, enable **Developer mode**, click **Load unpacked**, and select the extracted folder.
+4. **Auto Pair**: Refresh your signed-in X-Panel tab (or click **Auto Connect** under **Settings → Browser Extension**) to complete pairing.
+
+> Source code, build steps, and store listing details are in [browser-extension/README.md](./browser-extension/README.md) (Chrome Web Store Extension ID: `bkhlfjcacmhiiodgmjibkmfomnamlmff`).
+
+---
+
+## 🚀 Three-Platform Deployment (Docker / Linux / OpenWrt)
+
+X-Panel natively supports **Docker**, **Linux static binaries**, and **OpenWrt routers**, all with custom ports and lossless upgrades:
+
+| Platform | Target Environments | Architectures | Install Method | Upgrade Path |
+| :--- | :--- | :--- | :--- | :--- |
+| **Docker** (Recommended) | NAS / VPS / Synology / fnOS / Homelab | `amd64` / `arm64` | `docker run` / `docker-compose.yml` | Pull latest image keeping `/data` |
+| **Native Linux** | Ubuntu / Debian / CentOS / Alpine / Armbian / PVE | `amd64` / `arm64` / `armv7` / `386` / `riscv64` | One-line script (systemd, zero-dep Go binary) | **In-app one-click hot upgrade** or `--upgrade` |
+| **OpenWrt Router** | OpenWrt 21.02–25.x / ImmortalWrt / iStoreOS | `x86_64` / `aarch64` / `armv7` / `i386` / `riscv64` | One-line script (`opkg`/`apk`) or `.ipk` + LuCI | **In-app one-click hot upgrade** or `--upgrade` |
+
+### 🐳 1. Docker Deployment (Recommended)
 
 ```bash
-docker run -d --name xqu-panel --restart=unless-stopped \
+docker run -d --name x-panel --restart=unless-stopped \
   -p 3006:3006 \
   -v /root/xqu-data:/data \
-  ghcr.io/kermit6060-png/xqu-panel:latest
+  ghcr.io/kermit6060-png/x-panel:latest
 ```
 
 > Note: `/root/xqu-data` persists `conf`, `database`, `uploads`, and `runtime`. Keep this volume for lossless upgrades. You can also deploy via [docker-compose.yml](./docker-compose.yml).
 
-### Upgrade
+#### Upgrade
 
 ```bash
-docker pull ghcr.io/kermit6060-png/xqu-panel:latest
-docker stop xqu-panel && docker rm xqu-panel
-docker run -d --name xqu-panel --restart=unless-stopped \
+docker pull ghcr.io/kermit6060-png/x-panel:latest
+docker stop x-panel && docker rm x-panel
+docker run -d --name x-panel --restart=unless-stopped \
   -p 3006:3006 \
   -v /root/xqu-data:/data \
-  ghcr.io/kermit6060-png/xqu-panel:latest
+  ghcr.io/kermit6060-png/x-panel:latest
 ```
 
-> Tip: Customize the port via `-p 8080:3006` in bridge mode, or pass `-e ANGE_PORT=8080` when using `--network host`.
+> Tip: Customize the port via `-p 8080:3006` in bridge mode, or pass `-e X_PANEL_PORT=8080` when using `--network host`.
 
 ---
 
-## 🐧 Native Linux Deployment (Custom Port Supported)
+### 🐧 2. Native Linux Deployment (Custom Port & In-App Upgrade)
 
-Zero-dependency pure-Go static single binary (frontend assets embedded) for **Ubuntu / Debian / CentOS / Rocky / Fedora / Arch / Alpine / Armbian / PVE** across `amd64`, `arm64`, `armv7`, `386`, and `riscv64`.
+Zero-dependency pure-Go static single binary (frontend assets embedded) for **Ubuntu / Debian / CentOS / Rocky / Fedora / Arch / Alpine / Armbian / PVE** across `amd64`, `arm64`, `armv7`, `386`, and `riscv64`. Supports one-click in-place hot upgrades directly from **Settings → About**.
 
 ```bash
-# Interactive install (prompts for custom port & data directory; defaults to 3005 & /opt/xqu-panel)
-curl -fsSL https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-linux.sh | sudo sh
+# Interactive install (prompts for custom port & data directory; defaults to 3005 & /opt/x-panel)
+curl -fsSL https://raw.githubusercontent.com/kermit6060-png/X-Panel/main/scripts/install-linux.sh | sudo sh
 
 # Non-interactive install with custom port & data directory
-curl -fsSL https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-linux.sh | sudo sh -s -- --port 8080 --data-dir /opt/xqu-panel
+curl -fsSL https://raw.githubusercontent.com/kermit6060-png/X-Panel/main/scripts/install-linux.sh | sudo sh -s -- --port 8080 --data-dir /opt/x-panel
 
 # Change port anytime / Lossless upgrade / Uninstall (keeps data by default)
-curl -fsSL https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-linux.sh | sudo sh -s -- --set-port 8888
-curl -fsSL https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-linux.sh | sudo sh -s -- --upgrade
-curl -fsSL https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-linux.sh | sudo sh -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/kermit6060-png/X-Panel/main/scripts/install-linux.sh | sudo sh -s -- --set-port 8888
+curl -fsSL https://raw.githubusercontent.com/kermit6060-png/X-Panel/main/scripts/install-linux.sh | sudo sh -s -- --upgrade
+curl -fsSL https://raw.githubusercontent.com/kermit6060-png/X-Panel/main/scripts/install-linux.sh | sudo sh -s -- --uninstall
 ```
 
 ---
 
-## 📡 OpenWrt Router Deployment (procd + UCI + `.ipk` + LuCI)
+### 📡 3. OpenWrt Router Deployment (procd + UCI + `.ipk` + LuCI)
 
-Optimized for OpenWrt 21.02–24.10+ / Snapshot (`opkg` & `apk`), ImmortalWrt, and iStoreOS:
+Optimized for OpenWrt 21.02–25.x / Snapshot (`opkg` & `apk`), ImmortalWrt, and iStoreOS:
 - Pure-Go `CGO_ENABLED=0` static binary compatible with OpenWrt musl libc;
-- Flash-friendly: logs go to RAM ring buffer (`logread -e xqu-panel`) by default with zero local log file writes;
-- Graceful `SIGTERM` shutdown with SQLite `WAL checkpoint(TRUNCATE)`.
+- Flash-friendly: logs go to RAM ring buffer (`logread -e x-panel`) by default with zero local log file writes;
+- In-app one-click hot upgrade (**Settings → About**) & graceful `SIGTERM` shutdown with SQLite `WAL checkpoint(TRUNCATE)`.
 
 ```sh
 # One-line install (recommended for OpenWrt 25.x apk and 21.02–24.10 opkg)
-wget -qO /tmp/install-openwrt.sh https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-openwrt.sh
-sh /tmp/install-openwrt.sh --port 8080 --data-dir /etc/xqu-panel
+wget -qO /tmp/install-openwrt.sh https://raw.githubusercontent.com/kermit6060-png/X-Panel/main/scripts/install-openwrt.sh
+sh /tmp/install-openwrt.sh --port 8080 --data-dir /etc/x-panel
 
 # Or install .ipk packages from GitHub Releases (OpenWrt 21.02–24.10 opkg)
-opkg install xqu-panel_*_*.ipk luci-app-xqu-panel_*_all.ipk
+opkg install x-panel_*_*.ipk luci-app-x-panel_*_all.ipk
 
 # Change custom port via UCI (or in LuCI under Services -> X-Panel)
-uci set xqu-panel.main.port='8080' && uci commit xqu-panel && /etc/init.d/xqu-panel restart
+uci set x-panel.main.port='8080' && uci commit x-panel && /etc/init.d/x-panel restart
 ```
 
 ---
 
 ## ⚙️ CLI Flags & Environment Variables
 
-Port precedence (highest to lowest): **`-port` > `ANGE_PORT` > `conf/conf.ini` (`http_port`) > `3005`**.
+Port precedence (highest to lowest): **`-port` > `X_PANEL_PORT` > `conf/conf.ini` (`http_port`) > `3005`**.
 
 | Flag | Env Var | Description | Default |
 | :--- | :--- | :--- | :--- |
-| `-port` | `ANGE_PORT` | Custom HTTP listen port (1–65535) | `3005` (or `conf.ini`) |
-| `-host` | `ANGE_HOST` | Custom bind IP/host (e.g. `127.0.0.1`, `192.168.1.1`) | empty (all interfaces) |
-| `-data-dir` | `ANGE_DATA_DIR` | Data root storing `conf/`, `database/`, `uploads/`, `runtime/` | current working dir |
-| `-web-dir` | `ANGE_WEB_DIR` | Optional external frontend directory overriding embedded assets | `./web` or embedded |
-| `-log-file` | `ANGE_LOG_FILE` | Enable rotating file log (`false` = stdout only) | `true` (`false` in service units) |
+| `-port` | `X_PANEL_PORT` | Custom HTTP listen port (1–65535) | `3005` (or `conf.ini`) |
+| `-host` | `X_PANEL_HOST` | Custom bind IP/host (e.g. `127.0.0.1`, `192.168.1.1`) | empty (all interfaces) |
+| `-data-dir` | `X_PANEL_DATA_DIR` | Data root storing `conf/`, `database/`, `uploads/`, `runtime/` | current working dir |
+| `-web-dir` | `X_PANEL_WEB_DIR` | Optional external frontend directory overriding embedded assets | `./web` or embedded |
+| `-log-file` | `X_PANEL_LOG_FILE` | Enable rotating file log (`false` = stdout only) | `true` (`false` in service units) |
 | `-version` | — | Print version and architecture and exit | — |
 | `-password-reset` | — | Reset first admin password (works with `-data-dir`) | — |
 
@@ -253,7 +305,7 @@ Open `http://[YOUR_SERVER_IP]:3005` in your browser:
 - **Default Admin Username**: `admin`
 - **Default Admin Password**: `admin`
 
-> ⚠️ **Security Note**: Please change the default administrator password immediately after your first login under `System Apps → My Profile`.
+> ⚠️ **Security Note**: Please change the default administrator password immediately after your first login under `Settings → Profile`.
 
 ---
 
@@ -261,6 +313,7 @@ Open `http://[YOUR_SERVER_IP]:3005` in your browser:
 
 - [中文文档](./README.md)
 - [English Documentation](./README_EN.md)
+- [Browser Extension Guide (browser-extension/README.md)](./browser-extension/README.md)
 - [Changelog (UPDATELOG.md)](./UPDATELOG.md)
 
 ---
@@ -277,4 +330,4 @@ Open `http://[YOUR_SERVER_IP]:3005` in your browser:
 
 ---
 
-[![Star History Chart](https://api.star-history.com/svg?repos=kermit6060-png/xqu-panel&type=Date)](https://star-history.com/#kermit6060-png/xqu-panel&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=kermit6060-png/X-Panel&type=Date)](https://star-history.com/#kermit6060-png/X-Panel&Date)

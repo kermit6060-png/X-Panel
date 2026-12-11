@@ -103,4 +103,40 @@ describe('bookmarks tree resolution and multi-level flattening', () => {
     expect(looseFolder.items).toHaveLength(1)
     expect(looseFolder.items[0].url).toBe('https://www.google.com/')
   })
+
+  it('keeps distinct GitHub project URLs under url dedup mode while deduplicating identical normalized links', () => {
+    const barNode = {
+      id: '1',
+      title: '书签栏',
+      children: [
+        {
+          id: 'f-gh',
+          title: 'GitHub 项目',
+          children: [
+            { id: 'gh-1', title: 'X-Panel', url: 'https://github.com/kermit6060-png/X-Panel' },
+            { id: 'gh-2', title: 'X-Panel Trailing Slash', url: 'https://GITHUB.COM:443/kermit6060-png/X-Panel/' },
+            { id: 'gh-3', title: 'Next.js', url: 'https://github.com/vercel/next.js' },
+            { id: 'gh-4', title: 'Vue Core', url: 'https://github.com/vuejs/core' },
+          ],
+        },
+      ],
+    }
+
+    // 按域名去重：仅保留首条，其余 3 条全部标为重复
+    const byDomain = flattenSourceBookmarks('bookmarks-bar', barNode, new Set(), '书签栏（根目录）', 'domain')
+    expect(byDomain.folders[0].duplicateCount).toBe(3)
+    expect(byDomain.folders[0].newCount).toBe(1)
+
+    // 按链接去重：仅 gh-2 与 gh-1 重复，其余 3 个不同项目全部保留；若已有库含 vercel/next.js 则同步标重
+    const existingUrls = new Set(['https://github.com/vercel/next.js'])
+    const byUrl = flattenSourceBookmarks('bookmarks-bar', barNode, existingUrls, '书签栏（根目录）', 'url')
+    expect(byUrl.folders[0].items.map(i => ({ id: i.id, dup: i.isDuplicate }))).toEqual([
+      { id: 'gh-1', dup: false },
+      { id: 'gh-2', dup: true },
+      { id: 'gh-3', dup: true },
+      { id: 'gh-4', dup: false },
+    ])
+    expect(byUrl.folders[0].duplicateCount).toBe(2)
+    expect(byUrl.folders[0].newCount).toBe(2)
+  })
 })

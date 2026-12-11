@@ -1,8 +1,8 @@
 (function () {
-  if (typeof window === 'undefined' || window.__ANGE_PANEL_EXT_BRIDGE__) {
+  if (typeof window === 'undefined' || window.__X_PANEL_EXT_BRIDGE__) {
     return
   }
-  window.__ANGE_PANEL_EXT_BRIDGE__ = true
+  window.__X_PANEL_EXT_BRIDGE__ = true
 
   var CHANNEL = 'x-panel-extension-bridge'
   var VERSION = 1
@@ -55,11 +55,26 @@
     return 'system'
   }
 
+  function sanitizeExtensionSlogan(raw) {
+    if (typeof raw !== 'string' || !raw) {
+      return ''
+    }
+    var cleaned = raw.replace(/[\r\n\t]+/g, ' ').replace(/[\x00-\x1f\x7f]+/g, '').trim()
+    if (!cleaned) {
+      return ''
+    }
+    var chars = Array.from(cleaned)
+    if (chars.length > 40) {
+      return chars.slice(0, 40).join('').trim()
+    }
+    return cleaned
+  }
+
   function readAppSetting() {
     try {
       var raw = window.localStorage.getItem(APP_SETTING_KEY)
       if (!raw) {
-        return { theme: 'system', language: 'system' }
+        return { theme: 'system', language: 'system', extensionSlogan: '' }
       }
       var parsed = JSON.parse(raw)
       var data = parsed && typeof parsed === 'object' && parsed.data && typeof parsed.data === 'object'
@@ -68,10 +83,11 @@
       return {
         theme: normalizePanelTheme(data && data.theme),
         language: normalizePanelLang(data && data.language),
+        extensionSlogan: sanitizeExtensionSlogan(data && data.extensionSlogan),
       }
     }
     catch (_) {
-      return { theme: 'system', language: 'system' }
+      return { theme: 'system', language: 'system', extensionSlogan: '' }
     }
   }
 
@@ -136,51 +152,97 @@
     }
   }
 
-  function showToast(message, actionText, onAction) {
+  function renderDomToast(message, actionText, onAction) {
     try {
       var old = document.getElementById('ange-ext-bridge-toast')
       if (old && old.parentNode) {
         old.parentNode.removeChild(old)
       }
       var isDark = detectDark()
+      var hasSolidBackdrop = Boolean(document.querySelector('.n-modal-mask, .sp-login-page'))
+      var bgDefault = isDark
+        ? 'var(--sp-control-bg,rgba(30,37,48,0.82))'
+        : 'var(--sp-control-bg,rgba(255,255,255,0.82))'
+      var bgHover = isDark
+        ? 'var(--sp-control-bg-hover,rgba(30,37,48,0.92))'
+        : 'var(--sp-control-bg-hover,rgba(255,255,255,0.92))'
+      var fgColor = hasSolidBackdrop
+        ? (isDark ? 'var(--sp-ink,#F3F6FA)' : 'var(--sp-ink,#111827)')
+        : (isDark ? 'var(--sp-control-ink,#F3F6FA)' : 'var(--sp-control-ink,#111827)')
+      var borderColor = hasSolidBackdrop
+        ? (isDark ? 'var(--sp-border,rgba(255,255,255,0.14))' : 'var(--sp-border,#D5DCE6)')
+        : (isDark ? 'var(--sp-control-border,rgba(255,255,255,0.14))' : 'var(--sp-control-border,rgba(17,24,39,0.10))')
+
       var el = document.createElement('div')
       el.id = 'ange-ext-bridge-toast'
       el.setAttribute('role', 'status')
       el.style.cssText = [
         'position:fixed',
-        'top:16px',
-        'right:16px',
+        'top:12px',
+        'left:50%',
         'z-index:2147483640',
-        'display:flex',
+        'display:inline-flex',
         'align-items:center',
         'gap:10px',
-        'padding:10px 14px',
+        'max-width:calc(100vw - 32px)',
+        'padding:10px 16px',
+        'box-sizing:border-box',
         'border-radius:var(--sp-ui-radius-sm,13px)',
         'font-family:var(--sp-font-sans,Geist,-apple-system,PingFang SC,Noto Sans SC,sans-serif)',
-        'font-size:13px',
-        'line-height:1.4',
-        'box-shadow:var(--sp-shadow-md,0 8px 20px rgba(15,23,42,0.10))',
-        'transition:opacity 160ms cubic-bezier(0.16,1,0.3,1),transform 160ms cubic-bezier(0.16,1,0.3,1)',
+        'font-size:14px',
+        'line-height:1.45',
+        'backdrop-filter:var(--sp-floating-blur,blur(14px))',
+        '-webkit-backdrop-filter:var(--sp-floating-blur,blur(14px))',
+        'box-shadow:var(--sp-shadow-md,0 3px 6px -4px rgba(0,0,0,0.12),0 6px 16px 0 rgba(0,0,0,0.08),0 9px 28px 8px rgba(0,0,0,0.05))',
+        'transition:opacity 180ms cubic-bezier(0.16,1,0.3,1),transform 180ms cubic-bezier(0.16,1,0.3,1),background-color 160ms ease',
         'opacity:0',
-        'transform:translateY(-6px)',
-        isDark
-          ? 'background:var(--sp-surface,#1E2530);color:var(--sp-ink,#F3F6FA);border:1px solid var(--sp-border,rgba(255,255,255,0.14))'
-          : 'background:var(--sp-surface,#FFFFFF);color:var(--sp-ink,#111827);border:1px solid var(--sp-border,#D5DCE6)',
+        'transform:translate(-50%,-8px)',
+        'background-color:' + bgDefault,
+        'color:' + fgColor,
+        'border:1px solid ' + borderColor,
       ].join(';')
 
-      var dot = document.createElement('span')
-      dot.style.cssText = [
-        'width:7px',
-        'height:7px',
-        'border-radius:var(--sp-ui-radius-pill,999px)',
+      var iconWrap = document.createElement('span')
+      iconWrap.setAttribute('aria-hidden', 'true')
+      iconWrap.style.cssText = [
+        'width:18px',
+        'height:18px',
+        'display:inline-flex',
+        'align-items:center',
+        'justify-content:center',
         'flex-shrink:0',
-        isDark ? 'background:var(--sp-accent,#2DD4BF)' : 'background:var(--sp-accent,#0F766E)',
+        isDark ? 'color:#63E2B7' : 'color:#18A058',
       ].join(';')
-      el.appendChild(dot)
+      var svgNS = 'http://www.w3.org/2000/svg'
+      var svg = document.createElementNS(svgNS, 'svg')
+      svg.setAttribute('viewBox', '0 0 24 24')
+      svg.setAttribute('width', '18')
+      svg.setAttribute('height', '18')
+      svg.setAttribute('fill', 'currentColor')
+      var path = document.createElementNS(svgNS, 'path')
+      path.setAttribute('d', 'M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm4.3 7.61-4.57 6a1 1 0 0 1-.79.39h-.02a1 1 0 0 1-.79-.42l-2.44-3.38a1 1 0 1 1 1.62-1.18l1.66 2.3 3.77-4.95a1 1 0 0 1 1.56 1.24z')
+      svg.appendChild(path)
+      iconWrap.appendChild(svg)
+      el.appendChild(iconWrap)
 
       var text = document.createElement('span')
       text.textContent = message
       el.appendChild(text)
+
+      var dismissTimer = null
+      var removeToast = function () {
+        if (dismissTimer) {
+          window.clearTimeout(dismissTimer)
+          dismissTimer = null
+        }
+        el.style.opacity = '0'
+        el.style.transform = 'translate(-50%,-8px)'
+        window.setTimeout(function () {
+          if (el.parentNode) {
+            el.parentNode.removeChild(el)
+          }
+        }, 200)
+      }
 
       if (actionText && typeof onAction === 'function') {
         var btn = document.createElement('button')
@@ -189,11 +251,12 @@
         btn.style.cssText = [
           'margin-left:4px',
           'padding:4px 10px',
-          'border-radius:var(--sp-ui-radius-xs,11px)',
+          'border-radius:var(--sp-ui-radius-xs,8px)',
           'border:none',
           'cursor:pointer',
-          'font-size:12px',
+          'font-size:12.5px',
           'font-weight:500',
+          'flex-shrink:0',
           isDark
             ? 'background:var(--sp-accent-tint,rgba(45,212,191,0.15));color:var(--sp-accent,#2DD4BF)'
             : 'background:var(--sp-accent-tint,rgba(15,118,110,0.10));color:var(--sp-accent,#0F766E)',
@@ -207,23 +270,66 @@
         el.appendChild(btn)
       }
 
+      var duration = actionText ? 5000 : 3200
+      var scheduleDismiss = function () {
+        if (dismissTimer) {
+          window.clearTimeout(dismissTimer)
+        }
+        dismissTimer = window.setTimeout(removeToast, duration)
+      }
+
+      el.addEventListener('mouseenter', function () {
+        el.style.backgroundColor = bgHover
+        if (dismissTimer) {
+          window.clearTimeout(dismissTimer)
+          dismissTimer = null
+        }
+      })
+      el.addEventListener('mouseleave', function () {
+        el.style.backgroundColor = bgDefault
+        scheduleDismiss()
+      })
+
       document.body.appendChild(el)
       window.requestAnimationFrame(function () {
         el.style.opacity = '1'
-        el.style.transform = 'translateY(0)'
+        el.style.transform = 'translate(-50%,0)'
       })
-
-      window.setTimeout(function () {
-        el.style.opacity = '0'
-        el.style.transform = 'translateY(-6px)'
-        window.setTimeout(function () {
-          if (el.parentNode) {
-            el.parentNode.removeChild(el)
-          }
-        }, 200)
-      }, actionText ? 5000 : 3200)
+      scheduleDismiss()
     }
     catch (_) {}
+  }
+
+  function showToast(message, actionText, onAction) {
+    if (!actionText) {
+      if (window.$message && typeof window.$message.success === 'function') {
+        try {
+          window.$message.success(message, { duration: 3200 })
+          return
+        }
+        catch (_) {}
+      }
+      var attempts = 0
+      var waitForNaive = function () {
+        if (window.$message && typeof window.$message.success === 'function') {
+          try {
+            window.$message.success(message, { duration: 3200 })
+            return
+          }
+          catch (_) {}
+        }
+        attempts += 1
+        if (attempts < 10) {
+          window.setTimeout(waitForNaive, 60)
+        }
+        else {
+          renderDomToast(message)
+        }
+      }
+      window.setTimeout(waitForNaive, 60)
+      return
+    }
+    renderDomToast(message, actionText, onAction)
   }
 
   function postToExtension(payload) {
@@ -242,6 +348,7 @@
       app.language,
       typeof radius.globalRadiusEnabled === 'boolean' ? String(radius.globalRadiusEnabled) : '',
       typeof radius.globalRadiusPx === 'number' ? String(radius.globalRadiusPx) : '',
+      typeof app.extensionSlogan === 'string' ? app.extensionSlogan : '',
     ].join('|')
   }
 
@@ -254,11 +361,12 @@
     }
     lastSettingsSig = sig
     postToExtension({
-      type: 'ANGE_PANEL_SETTINGS',
+      type: 'X_PANEL_SETTINGS',
       theme: app.theme,
       language: app.language,
       globalRadiusEnabled: radius.globalRadiusEnabled,
       globalRadiusPx: radius.globalRadiusPx,
+      extensionSlogan: app.extensionSlogan,
     })
   }
 
@@ -271,20 +379,21 @@
         lastToken = session.token
         lastSettingsSig = buildSettingsSig(app, radius)
         postToExtension({
-          type: 'ANGE_PANEL_SESSION',
+          type: 'X_PANEL_SESSION',
           token: session.token,
           username: session.username,
           language: app.language,
           theme: app.theme,
           globalRadiusEnabled: radius.globalRadiusEnabled,
           globalRadiusPx: radius.globalRadiusPx,
+          extensionSlogan: app.extensionSlogan,
         })
       }
       return
     }
     if (lastToken !== null) {
       lastToken = null
-      postToExtension({ type: 'ANGE_PANEL_LOGOUT' })
+      postToExtension({ type: 'X_PANEL_LOGOUT' })
     }
   }
 
@@ -344,24 +453,26 @@
     if (!msg || typeof msg !== 'object' || msg.channel !== CHANNEL) {
       return
     }
-    if (msg.type === 'ANGE_EXT_PROBE') {
+    if (msg.type === 'X_EXT_PROBE') {
       syncSession(true)
       syncSettings(true)
       return
     }
-    if (msg.type === 'ANGE_EXT_CONNECTED') {
+    if (msg.type === 'X_EXT_CONNECTED') {
       var pairKey = window.location.origin + '|' + (lastToken || '')
       if ((msg.isNewConnection || msg.switched) && toastedPairKey !== pairKey) {
         toastedPairKey = pairKey
         var lang = detectLang().toLowerCase()
+        var isEn = lang.indexOf('en') === 0
+        var isTw = lang.indexOf('zh-tw') === 0 || lang.indexOf('zh-hk') === 0 || lang.indexOf('zh-hant') === 0
         var text = msg.switched
-          ? (lang.indexOf('en') === 0 ? 'Browser extension switched to this panel' : '浏览器扩展已切换连接至当前面板')
-          : (lang.indexOf('en') === 0 ? 'Browser extension connected automatically' : '已自动连接浏览器扩展')
+          ? (isEn ? 'Browser extension switched to this panel' : (isTw ? '瀏覽器擴充功能已切換連線至目前面板' : '浏览器扩展已切换连接至当前面板'))
+          : (isEn ? 'Browser extension connected automatically' : (isTw ? '已自動連線瀏覽器擴充功能' : '已自动连接浏览器扩展'))
         showToast(text)
       }
       return
     }
-    if (msg.type === 'ANGE_EXT_DATA_UPDATED') {
+    if (msg.type === 'X_EXT_DATA_UPDATED') {
       try {
         window.dispatchEvent(new CustomEvent('x-panel:extension-sync', { detail: msg }))
       }
@@ -384,8 +495,10 @@
         return
       }
       var l = detectLang().toLowerCase()
-      var msgText = l.indexOf('en') === 0 ? 'New bookmarks synced from extension' : '浏览器扩展已同步新内容'
-      var btnText = l.indexOf('en') === 0 ? 'Refresh' : '刷新查看'
+      var isEnSync = l.indexOf('en') === 0
+      var isTwSync = l.indexOf('zh-tw') === 0 || l.indexOf('zh-hk') === 0 || l.indexOf('zh-hant') === 0
+      var msgText = isEnSync ? 'New bookmarks synced from extension' : (isTwSync ? '瀏覽器擴充功能已同步新內容' : '浏览器扩展已同步新内容')
+      var btnText = isEnSync ? 'Refresh' : (isTwSync ? '重新整理查看' : '刷新查看')
       showToast(msgText, btnText, function () {
         window.location.reload()
       })

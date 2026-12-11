@@ -4,9 +4,16 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"sun-panel/global"
+	"sun-panel/lib/cmn/systemSetting"
+	"sun-panel/models"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/schema"
 )
 
 func TestDetectRuntimeEnvWith(t *testing.T) {
@@ -95,14 +102,15 @@ func TestAboutGetReturnsRuntimeDetails(t *testing.T) {
 	aboutAPI := About{}
 	r.POST("/about", aboutAPI.Get)
 
-	t.Setenv("ANGE_RUNTIME_ENV", "openwrt")
-	t.Setenv("ANGE_OS_RELEASE", "25.12.5")
+	t.Setenv("X_PANEL_RUNTIME_ENV", "openwrt")
+	t.Setenv("X_PANEL_OS_RELEASE", "25.12.5")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/about", nil))
 
 	var resp struct {
 		Code int `json:"code"`
 		Data struct {
+			AppName     string `json:"appName"`
 			VersionName string `json:"versionName"`
 			VersionCode int    `json:"versionCode"`
 			RuntimeEnv  string `json:"runtimeEnv"`
@@ -114,7 +122,60 @@ func TestAboutGetReturnsRuntimeDetails(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || resp.Code != 0 {
 		t.Fatalf("unexpected /about response: %s", w.Body.String())
 	}
-	if resp.Data.RuntimeEnv != "openwrt" || resp.Data.OSRelease != "25.12.5" || resp.Data.ArchLabel == "" {
+	if resp.Data.AppName != "X-Panel" || resp.Data.RuntimeEnv != "openwrt" || resp.Data.OSRelease != "25.12.5" || resp.Data.ArchLabel == "" {
 		t.Fatalf("unexpected about data: %+v", resp.Data)
+	}
+}
+
+func TestAboutGetReturnsGlobalSlogans(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	dbPath := filepath.Join(t.TempDir(), "about_slogan_test.db")
+	db, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{
+		NamingStrategy: schema.NamingStrategy{SingularTable: true},
+	})
+	if err != nil {
+		t.Fatalf("open sqlite failed: %v", err)
+	}
+	if err := db.AutoMigrate(&models.SystemSetting{}); err != nil {
+		t.Fatalf("automigrate failed: %v", err)
+	}
+	prevModelsDB := models.Db
+	prevSetting := global.SystemSetting
+	models.Db = db
+	global.SystemSetting = &systemSetting.SystemSettingCache{}
+	t.Cleanup(func() {
+		models.Db = prevModelsDB
+		global.SystemSetting = prevSetting
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+
+	if _, err := systemSetting.SetSloganConfig(global.SystemSetting, systemSetting.SloganConfig{
+		PanelSlogan:     "关于页全局主站 Slogan",
+		ExtensionSlogan: "关于页全局插件 Slogan",
+	}); err != nil {
+		t.Fatalf("SetSloganConfig failed: %v", err)
+	}
+
+	r := gin.New()
+	aboutAPI := About{}
+	r.POST("/about", aboutAPI.Get)
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/about", nil))
+
+	var resp struct {
+		Code int `json:"code"`
+		Data struct {
+			PanelSlogan     string `json:"panelSlogan"`
+			ExtensionSlogan string `json:"extensionSlogan"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || resp.Code != 0 {
+		t.Fatalf("unexpected /about response: %s", w.Body.String())
+	}
+	if resp.Data.PanelSlogan != "关于页全局主站 Slogan" || resp.Data.ExtensionSlogan != "关于页全局插件 Slogan" {
+		t.Fatalf("unexpected about slogans: %+v", resp.Data)
 	}
 }

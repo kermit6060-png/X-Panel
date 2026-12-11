@@ -91,16 +91,16 @@ func TestCanSelfUpdateFor(t *testing.T) {
 }
 
 func TestIsAllowedUpdateURL(t *testing.T) {
-	if !isAllowedUpdateURL("https://api.github.com/repos/liandu2024/AnGe-Panel/releases/latest", "") {
+	if !isAllowedUpdateURL("https://api.github.com/repos/kermit6060-png/X-Panel/releases/latest", "") {
 		t.Fatal("api.github.com should be allowed")
 	}
 	if !isAllowedUpdateURL("https://objects.githubusercontent.com/some/asset", "") {
 		t.Fatal("objects.githubusercontent.com should be allowed")
 	}
-	if isAllowedUpdateURL("http://github.com/liandu2024/AnGe-Panel/releases/latest", "") {
+	if isAllowedUpdateURL("http://github.com/kermit6060-png/X-Panel/releases/latest", "") {
 		t.Fatal("plain http github.com should be rejected")
 	}
-	if isAllowedUpdateURL("https://evil.example.com/ange-panel.tar.gz", "") {
+	if isAllowedUpdateURL("https://evil.example.com/x-panel.tar.gz", "") {
 		t.Fatal("untrusted host should be rejected")
 	}
 	if !isAllowedUpdateURL("http://127.0.0.1:18080/releases/latest", "127.0.0.1") {
@@ -110,13 +110,13 @@ func TestIsAllowedUpdateURL(t *testing.T) {
 
 func TestParseSHA256SumsAndChangelog(t *testing.T) {
 	validSum := strings.Repeat("a", 64)
-	content := "# comment\n" + validSum + "  ange-panel_2.27_linux_amd64.tar.gz\n" + strings.Repeat("b", 64) + " *./ange-panel_2.27_linux_arm64.tar.gz\n"
+	content := "# comment\n" + validSum + "  x-panel_2.27_linux_amd64.tar.gz\n" + strings.Repeat("b", 64) + " *./x-panel_2.27_linux_arm64.tar.gz\n"
 
-	got, err := parseSHA256Sums(content, "ange-panel_2.27_linux_amd64.tar.gz")
+	got, err := parseSHA256Sums(content, "x-panel_2.27_linux_amd64.tar.gz")
 	if err != nil || got != validSum {
 		t.Fatalf("parseSHA256Sums amd64 = (%q, %v), want %q", got, err, validSum)
 	}
-	gotArm, err := parseSHA256Sums(content, "ange-panel_2.27_linux_arm64.tar.gz")
+	gotArm, err := parseSHA256Sums(content, "x-panel_2.27_linux_arm64.tar.gz")
 	if err != nil || gotArm != strings.Repeat("b", 64) {
 		t.Fatalf("parseSHA256Sums arm64 = (%q, %v)", gotArm, err)
 	}
@@ -140,13 +140,13 @@ func TestCheckUpdateHandler(t *testing.T) {
 			TagName:     "v2.27",
 			Name:        "v2.27",
 			Body:        "## v2.27\n- Linux/OpenWrt 自动更新\n- 问题修复",
-			HTMLURL:     "https://github.com/liandu2024/AnGe-Panel/releases/tag/v2.27",
+			HTMLURL:     "https://github.com/kermit6060-png/X-Panel/releases/tag/v2.27",
 			PublishedAt: "2026-12-06T04:00:00Z",
 			Assets: []githubReleaseAsset{
 				{
-					Name:               "ange-panel_2.27_linux_amd64.tar.gz",
+					Name:               "x-panel_2.27_linux_amd64.tar.gz",
 					Size:               123456,
-					BrowserDownloadURL: "http://" + r.Host + "/download/ange-panel_2.27_linux_amd64.tar.gz",
+					BrowserDownloadURL: "http://" + r.Host + "/download/x-panel_2.27_linux_amd64.tar.gz",
 				},
 				{
 					Name:               "SHA256SUMS.txt",
@@ -212,10 +212,10 @@ func TestCheckUpdateHandler(t *testing.T) {
 func TestApplyUpdateEndToEndAndGuards(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	newBinaryContent := []byte("#!/bin/sh\necho 'AnGe-Panel v2.27 (linux/amd64, go1.23)'\n")
+	newBinaryContent := []byte("#!/bin/sh\necho 'X-Panel v2.27 (linux/amd64, go1.23)'\n")
 	archiveBytes, archiveSHA := buildTestTarGz(t, map[string][]byte{
-		"ange-panel":         newBinaryContent,
-		"ange-panel.service": []byte("[Unit]\nDescription=AnGe-Panel\n"),
+		"x-panel":         newBinaryContent,
+		"x-panel.service": []byte("[Unit]\nDescription=X-Panel\n"),
 	})
 
 	serveChecksum := archiveSHA
@@ -226,9 +226,9 @@ func TestApplyUpdateEndToEndAndGuards(t *testing.T) {
 			Body:    "- 自动更新测试",
 			Assets: []githubReleaseAsset{
 				{
-					Name:               "ange-panel_2.27_linux_amd64.tar.gz",
+					Name:               "x-panel_2.27_linux_amd64.tar.gz",
 					Size:               int64(len(archiveBytes)),
-					BrowserDownloadURL: "http://" + r.Host + "/download/ange-panel_2.27_linux_amd64.tar.gz",
+					BrowserDownloadURL: "http://" + r.Host + "/download/x-panel_2.27_linux_amd64.tar.gz",
 				},
 				{
 					Name:               "SHA256SUMS.txt",
@@ -238,18 +238,18 @@ func TestApplyUpdateEndToEndAndGuards(t *testing.T) {
 			},
 		})
 	})
-	mux.HandleFunc("/download/ange-panel_2.27_linux_amd64.tar.gz", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/download/x-panel_2.27_linux_amd64.tar.gz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(archiveBytes)
 	})
 	mux.HandleFunc("/download/SHA256SUMS.txt", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(serveChecksum + "  ange-panel_2.27_linux_amd64.tar.gz\n"))
+		_, _ = w.Write([]byte(serveChecksum + "  x-panel_2.27_linux_amd64.tar.gz\n"))
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
 	tmpDir := t.TempDir()
-	exePath := filepath.Join(tmpDir, "ange-panel")
+	exePath := filepath.Join(tmpDir, "x-panel")
 	origContent := []byte("OLD_BINARY_v2.26")
 	if err := os.WriteFile(exePath, origContent, 0755); err != nil {
 		t.Fatalf("write orig exe: %v", err)
@@ -348,7 +348,7 @@ func TestApplyUpdateEndToEndAndGuards(t *testing.T) {
 		deps.executablePath = func() (string, error) { return exePath, nil }
 		deps.verifyBinary = func(ctx context.Context, binPath string) error {
 			b, err := os.ReadFile(binPath)
-			if err != nil || !bytes.Contains(b, []byte("AnGe-Panel v2.27")) {
+			if err != nil || !bytes.Contains(b, []byte("X-Panel v2.27")) {
 				return errors.New("unexpected staged content")
 			}
 			return nil

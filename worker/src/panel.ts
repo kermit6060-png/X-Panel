@@ -481,7 +481,7 @@ async function callOpenAI(config: AIConfig, prompt: string): Promise<string> {
     resp = await fetch(`${base}/chat/completions`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ model: config.model, messages: [{ role: 'user', content: prompt }], stream: false }),
+      body: JSON.stringify({ model: config.model, messages: [{ role: 'user', content: prompt }], stream: false, max_tokens: 60 }),
       signal: AbortSignal.timeout(AI_TIMEOUT_MS),
     })
   }
@@ -505,7 +505,7 @@ async function callGemini(config: AIConfig, prompt: string): Promise<string> {
     resp = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 60 } }),
       signal: AbortSignal.timeout(AI_TIMEOUT_MS),
     })
   }
@@ -527,12 +527,12 @@ async function callWorkersAI(config: AIConfig, prompt: string): Promise<string> 
     throw new Error('请配置 Workers AI 的 BaseURL (格式: https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model})')
   // Gemma 4 是推理模型，默认开启思考（thinking），首 call 很容易超过 30 秒
   // 超时（2026-12-10 实测：The operation was aborted due to timeout）。
-  // 按 Cloudflare 文档关掉思考，只让它直接给答案；描述只要 15-20 字，
-  // max_tokens 256 足够，也能避免模型啰嗦拖时间。只对 gemma-4 加这个参数，
+  // 按 Cloudflare 文档关掉思考，只让它直接给答案；描述只要 25 字以内，
+  // max_tokens 60 足够，也能避免模型啰嗦拖时间。只对 gemma-4 加这个参数，
   // 其他模型不受影响。
   const requestBody: Record<string, unknown> = {
     messages: [{ role: 'user', content: prompt }],
-    max_tokens: 256,
+    max_tokens: 60,
   }
   if (url.includes('gemma-4'))
     requestBody.chat_template_kwargs = { enable_thinking: false }
@@ -570,6 +570,27 @@ async function callWorkersAI(config: AIConfig, prompt: string): Promise<string> 
   if (!text)
     throw new Error('Workers AI 未返回描述')
   return text
+}
+
+// normalizeDescription 把 AI 返回规范化到 25 字以内：跳过开场白行（“以下是…”、
+// 以冒号结尾的引导行），取第一行有效内容，去首尾引号与空白，超长按字符截断。
+function normalizeDescription(s: string): string {
+  for (const raw of s.split('\n')) {
+    let line = raw.trim()
+    if (!line || line.endsWith('：') || line.endsWith(':') || line.includes('以下是'))
+      continue
+    line = line.replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim()
+    if (!line)
+      continue
+    const colon = line.indexOf('：')
+    if (colon > 0 && (line.startsWith('描述') || line.startsWith('网站描述')))
+      line = line.slice(colon + 1).trim()
+    const chars = Array.from(line)
+    if (chars.length > 25)
+      line = chars.slice(0, 25).join('')
+    return line.trim()
+  }
+  return ''
 }
 
 async function callAI(config: AIConfig, prompt: string): Promise<string> {
@@ -874,10 +895,12 @@ export function registerPanelRoutes(app: AppHono) {
     const title = String(body.title ?? '').trim()
     if (!url && !title)
       return errorParam(c, '网址和标题不能都为空')
-    const prompt = `请为以下网站生成一段简短的中文描述（15-20字）：\n网址：${url}\n标题：${title}\n\n要求：简洁明了，突出网站的主要功能和特点。`
+    const prompt = `请为以下网站生成一段简短的中文描述（25字以内，只输出描述本身，不要解释、不要加引号、不要加多余文字）：\n网址：${url}\n标题：${title}`
     const config = await getAIConfig(c.env, c.get('user').id)
     try {
-      const description = await callAI(config, prompt)
+      const raw = await callAI(config, prompt)
+      // 硬上限：模型常不遵守字数要求，返回后统一规范化到 25 字以内
+      const description = normalizeDescription(raw)
       if (!description)
         return errorMsg(c, 'AI 返回的描述为空')
       return ok(c, { description })

@@ -7,7 +7,8 @@ const service = axios.create({
 
 service.interceptors.request.use(
   (config) => {
-    const token = useAuthStore().token
+    const explicitToken = config.headers?.token
+    const token = explicitToken !== undefined ? String(explicitToken || '') : useAuthStore().token
     if (token)
       config.headers.Authorization = `Bearer ${token}`
     return config

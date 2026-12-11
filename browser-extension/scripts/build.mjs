@@ -1,12 +1,26 @@
 import { fileURLToPath } from 'node:url'
 import { resolve, dirname } from 'node:path'
-import { rmSync, cpSync, existsSync, mkdirSync } from 'node:fs'
+import { rmSync, cpSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { build } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const root = resolve(__dirname, '..')
 const distDir = resolve(root, 'dist')
+const manifestPath = resolve(root, 'public/manifest.json')
+const manifestVersion = (() => {
+  try {
+    const raw = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    return typeof raw?.version === 'string' ? raw.version.trim() : ''
+  }
+  catch {
+    return ''
+  }
+})()
+
+const buildDefine = {
+  __EXT_BUILD_VERSION__: JSON.stringify(manifestVersion),
+}
 
 rmSync(distDir, { recursive: true, force: true })
 mkdirSync(distDir, { recursive: true })
@@ -15,6 +29,7 @@ mkdirSync(distDir, { recursive: true })
 await build({
   root,
   base: './',
+  define: buildDefine,
   plugins: [vue()],
   resolve: {
     alias: { '@': resolve(root, 'src') },
@@ -34,6 +49,7 @@ await build({
 await build({
   root,
   publicDir: false,
+  define: buildDefine,
   resolve: {
     alias: { '@': resolve(root, 'src') },
   },

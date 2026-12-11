@@ -1,4 +1,4 @@
-# AnGe-Panel 部署到 Cloudflare Workers 免费版
+# X-Panel 部署到 Cloudflare Workers 免费版
 
 所有命令均在**仓库根目录**执行。下面提供两种部署方式：
 
@@ -13,22 +13,22 @@
 
 在 Cloudflare 控制台提前创建以下 3 个资源，并记下 D1 与 KV 的 ID：
 
-1. **存储和数据库 → D1 SQLite 数据库**：创建名为 `ange-panel` 的数据库，记下 `database_id`（免费版最多 10 个 D1 数据库）。
-2. **存储和数据库 → Workers KV**：创建名为 `ange-panel-kv` 的命名空间，记下命名空间 `id`。
-3. **存储和数据库 → R2 对象存储**：创建名为 `ange-panel-uploads` 的存储桶。
+1. **存储和数据库 → D1 SQLite 数据库**：创建名为 `x-panel` 的数据库，记下 `database_id`（免费版最多 10 个 D1 数据库）。
+2. **存储和数据库 → Workers KV**：创建名为 `x-panel-kv` 的命名空间，记下命名空间 `id`。
+3. **存储和数据库 → R2 对象存储**：创建名为 `x-panel-uploads` 的存储桶。
 
 ### A2. 连接仓库并配置构建参数
 
 进入 **计算 → Workers 和 Pages → 创建应用程序 → Continue with GitHub**，选择本仓库并按如下要求配置：
 
-- **项目名称**：默认即可（例如 `ange-panel`，需与下方构建命令里替换的 `name` 保持一致）。
+- **项目名称**：默认即可（例如 `x-panel`，需与下方构建命令里替换的 `name` 保持一致）。
 - **构建变量**（展开「高级设置」添加，**必填**）：
   - `NODE_VERSION` = `22`
   - `SKIP_DEPENDENCY_INSTALL` = `true`（**必须设置**：仓库根目录是旧版前端工程，`pnpm-lock.yaml` 与 `package.json` 不一致；不跳过根目录自动安装会直接报 `ERR_PNPM_OUTDATED_LOCKFILE` 导致构建失败）
 - **构建命令**（**不要**使用 Cloudflare 自动检测填入的 `pnpm run build`，否则会用旧前端覆盖 `dist/` 并删掉 `dist/_headers`）：
 
 ```bash
-sed -i 's/^name = "ange-panel"/name = "<你的Worker名称>"/; s/00000000-0000-0000-0000-000000000000/<你的D1_DATABASE_ID>/g; s/00000000000000000000000000000000/<你的KV_NAMESPACE_ID>/g' wrangler.toml && pnpm --dir worker install --no-frozen-lockfile
+sed -i 's/^name = "x-panel"/name = "<你的Worker名称>"/; s/00000000-0000-0000-0000-000000000000/<你的D1_DATABASE_ID>/g; s/00000000000000000000000000000000/<你的KV_NAMESPACE_ID>/g' wrangler.toml && pnpm --dir worker install --no-frozen-lockfile
 ```
 
 > 这样仓库里的 `wrangler.toml` 可以一直保留全 `0` 占位符，无需把个人 D1/KV ID 提交到公开仓库。
@@ -51,7 +51,7 @@ Worker 创建后，进入 **设置 → 运行时变量和密钥**，为生产环
 
 ### A4. 初始化数据库并验证登录
 
-1. 推荐在 D1 数据库 `ange-panel` 的 **控制台** 中执行 `worker/migrations/0001_init.sql` 完成建表（新版 `worker/src/init.ts` 也已改为 `db.batch()` 自动建表兜底）。
+1. 推荐在 D1 数据库 `x-panel` 的 **控制台** 中执行 `worker/migrations/0001_init.sql` 完成建表（新版 `worker/src/init.ts` 也已改为 `db.batch()` 自动建表兜底）。
 2. 确认 Worker **设置 → 绑定** 中已关联 `DB`、`KV`、`BUCKET`，打开 `https://<你的Worker名称>.<子域>.workers.dev/` 登录验证。
 3. 验证通过后，可在 Worker 的 **域** 页面绑定自定义域名。
 
@@ -95,9 +95,9 @@ cp wrangler.toml.example wrangler.toml
 ### 4. 创建 D1、KV、R2，并把 id 填回去
 
 ```bash
-pnpm --dir worker exec wrangler d1 create ange-panel
-pnpm --dir worker exec wrangler kv namespace create ange-panel-kv
-pnpm --dir worker exec wrangler r2 bucket create ange-panel-uploads
+pnpm --dir worker exec wrangler d1 create x-panel
+pnpm --dir worker exec wrangler kv namespace create x-panel-kv
+pnpm --dir worker exec wrangler r2 bucket create x-panel-uploads
 ```
 
 免费版账号最多 **10** 个 D1 数据库，不要多建。
@@ -107,16 +107,16 @@ pnpm --dir worker exec wrangler r2 bucket create ange-panel-uploads
 - `database_id = "00000000-0000-0000-0000-000000000000"` 换成 `d1 create` 打印的 `database_id`。
 - `id = "00000000000000000000000000000000"` 换成 `kv namespace create` 打印的 `id`。
 
-R2 不用填 id。保持 `bucket_name = "ange-panel-uploads"`，和上面创建的桶名一致即可。
+R2 不用填 id。保持 `bucket_name = "x-panel-uploads"`，和上面创建的桶名一致即可。
 
-`database_name` 保持 `ange-panel`。后面的迁移和重置命令用的就是这个名字。
+`database_name` 保持 `x-panel`。后面的迁移和重置命令用的就是这个名字。
 
 ### 5. 执行迁移
 
 Wrangler 4 的 D1 命令默认打到**本地**库。要对着你的账号执行，必须加 `--remote`：
 
 ```bash
-pnpm --dir worker exec wrangler d1 migrations apply ange-panel --remote --config ../wrangler.toml
+pnpm --dir worker exec wrangler d1 migrations apply x-panel --remote --config ../wrangler.toml
 ```
 
 这会应用 `worker/migrations/0001_init.sql`。只想在本机看一眼时，把 `--remote` 换成 `--local`。
@@ -197,7 +197,7 @@ pnpm --dir worker exec node --experimental-strip-types --input-type=module -e "i
 把打印出的整行（形如 `pbkdf2$sha256$10000$...`）贴进 SQL。整段 SQL 用双引号包住，哈希本身用单引号，避免 shell 把 `$` 吃掉。必须加 `--remote`，并且把 `token` 清掉，旧会话才会失效：
 
 ```bash
-pnpm --dir worker exec wrangler d1 execute ange-panel --remote --config ../wrangler.toml --command "UPDATE user SET password = '这里粘贴 pbkdf2 哈希', token = '' WHERE username = 'admin';"
+pnpm --dir worker exec wrangler d1 execute x-panel --remote --config ../wrangler.toml --command "UPDATE user SET password = '这里粘贴 pbkdf2 哈希', token = '' WHERE username = 'admin';"
 ```
 
 然后用新密码登录。用户名不是 `admin` 时，改 WHERE 里的用户名。
@@ -205,7 +205,7 @@ pnpm --dir worker exec wrangler d1 execute ange-panel --remote --config ../wrang
 ## 11. 出了问题先看这里
 
 - **Cloudflare Git 构建报 `ERR_PNPM_OUTDATED_LOCKFILE`。** Cloudflare 默认在根目录执行了旧前端的 `pnpm install --frozen-lockfile`。在 Workers 构建变量中添加 `SKIP_DEPENDENCY_INSTALL=true` 并在构建命令使用 `pnpm --dir worker install --no-frozen-lockfile` 即可。
-- **首次打开面板提示「数据库出错」（`code: 1200`）。** D1 数据库尚未完成建表（或旧版 `init.ts` 中 `DB.exec()` 在生产 D1 上不支持多行 DDL）。在 D1 控制台执行 `worker/migrations/0001_init.sql` 或运行 `pnpm --dir worker exec wrangler d1 migrations apply ange-panel --remote --config ../wrangler.toml` 后刷新即可。
+- **首次打开面板提示「数据库出错」（`code: 1200`）。** D1 数据库尚未完成建表（或旧版 `init.ts` 中 `DB.exec()` 在生产 D1 上不支持多行 DDL）。在 D1 控制台执行 `worker/migrations/0001_init.sql` 或运行 `pnpm --dir worker exec wrangler d1 migrations apply x-panel --remote --config ../wrangler.toml` 后刷新即可。
 - **还是全 0 的 id。** `wrangler.toml` 里的 `database_id` 或 KV `id` 仍是占位符。回到第 4 步（或方式 A 的构建命令），换成创建命令打印的值。
 - **改了密码但线上没变。** 多半忘了 `--remote`。Wrangler 4 不加这个参数只改本机数据库。
 - **Error 1102。** Worker 超出免费版 10 ms CPU。把 `worker/src/password.ts` 里的 `PBKDF2_ITERATIONS` 再调低，然后重新跑第 8 步的测试和 dry-run，再自己部署。

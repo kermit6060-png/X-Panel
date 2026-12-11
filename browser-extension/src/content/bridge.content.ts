@@ -1,4 +1,6 @@
-import { BRIDGE_CHANNEL, BRIDGE_VERSION } from '@/shared/types'
+import { BRIDGE_CHANNEL, BRIDGE_VERSION, type PageToastPayload } from '@/shared/types'
+import { sanitizeExtensionSlogan } from '@/shared/slogan'
+import { showInPageToast } from './pageToast'
 
 const AUTH_KEY = 'AUTH_TOKEN'
 const APP_SETTING_KEY = 'appSetting'
@@ -7,11 +9,13 @@ const PANEL_STORAGE_KEY = 'panelStorage'
 interface LocalAuthSnapshot {
   token: string
   username: string
+  role?: number
 }
 
 interface LocalAppSettingSnapshot {
   theme: 'system' | 'light' | 'dark'
   language: 'system' | 'zh-CN' | 'zh-TW' | 'en-US'
+  extensionSlogan: string
 }
 
 interface LocalRadiusSnapshot {
@@ -26,7 +30,7 @@ function readLegacyLocalAuth(): LocalAuthSnapshot | null {
       return null
     const parsed = JSON.parse(raw) as {
       expire?: number | null
-      data?: { token?: string; userInfo?: { name?: string; username?: string } }
+      data?: { token?: string; userInfo?: { name?: string; username?: string; role?: number } }
     }
     if (!parsed || typeof parsed !== 'object')
       return null
@@ -39,6 +43,7 @@ function readLegacyLocalAuth(): LocalAuthSnapshot | null {
     return {
       token,
       username: String(userInfo?.name || userInfo?.username || ''),
+      role: typeof userInfo?.role === 'number' && Number.isFinite(userInfo.role) ? userInfo.role : undefined,
     }
   }
   catch {
@@ -50,11 +55,12 @@ function readLocalAppSetting(): LocalAppSettingSnapshot {
   try {
     const raw = window.localStorage.getItem(APP_SETTING_KEY)
     if (!raw)
-      return { theme: 'system', language: 'system' }
+      return { theme: 'system', language: 'system', extensionSlogan: '' }
     const parsed = JSON.parse(raw) as {
-      data?: { theme?: string; language?: string }
+      data?: { theme?: string; language?: string; extensionSlogan?: unknown }
       theme?: string
       language?: string
+      extensionSlogan?: unknown
     }
     const data = parsed?.data && typeof parsed.data === 'object' ? parsed.data : parsed
     const rawTheme = data?.theme
@@ -62,10 +68,11 @@ function readLocalAppSetting(): LocalAppSettingSnapshot {
     return {
       theme: rawTheme === 'light' || rawTheme === 'dark' ? rawTheme : 'system',
       language: rawLang === 'zh-CN' || rawLang === 'zh-TW' || rawLang === 'en-US' ? rawLang : 'system',
+      extensionSlogan: sanitizeExtensionSlogan(data?.extensionSlogan),
     }
   }
   catch {
-    return { theme: 'system', language: 'system' }
+    return { theme: 'system', language: 'system', extensionSlogan: '' }
   }
 }
 
@@ -122,9 +129,73 @@ function isExtensionContextValid(): boolean {
   }
 }
 
+const CONTENT_BRIDGE_GUARD = '__X_PANEL_CONTENT_BRIDGE_ACTIVE__'
+const PAGE_TOAST_GUARD = '__X_PANEL_PAGE_TOAST_LISTENER_ACTIVE__'
+
+function initPageToastListener(): void {
+  if (!isExtensionContextValid())
+    return
+  const win = window as unknown as Record<string, unknown>
+  if (win[PAGE_TOAST_GUARD])
+    return
+  win[PAGE_TOAST_GUARD] = true
+
+  try {
+    chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+      if (!isExtensionContextValid()) {
+        delete win[PAGE_TOAST_GUARD]
+        return false
+      }
+      if (!msg || typeof msg !== 'object' || msg.type !== 'ANGE_SW_PAGE_TOAST')
+        return false
+
+      const payload = msg.payload as PageToastPayload | undefined
+      if (!payload || typeof payload.message !== 'string') {
+        try {
+          sendResponse({ ok: false })
+        }
+        catch {
+          // ignore
+        }
+        return false
+      }
+
+      const shown = showInPageToast(payload, (action) => {
+        if (!isExtensionContextValid())
+          return
+        if (action === 'open_panel') {
+          try {
+            chrome.runtime.sendMessage({ type: 'OPEN_PANEL_TAB' }, () => {
+              void chrome.runtime.lastError
+            })
+          }
+          catch {
+            // ignore
+          }
+        }
+      })
+
+      try {
+        sendResponse({ ok: shown })
+      }
+      catch {
+        // ignore
+      }
+      return false
+    })
+  }
+  catch {
+    delete win[PAGE_TOAST_GUARD]
+  }
+}
+
 function initBridge(): void {
   if (!isCandidateAnGePanelPage() || !isExtensionContextValid())
     return
+  const win = window as unknown as Record<string, unknown>
+  if (win[CONTENT_BRIDGE_GUARD])
+    return
+  win[CONTENT_BRIDGE_GUARD] = true
 
   let tornDown = false
 
@@ -141,6 +212,7 @@ function initBridge(): void {
     if (tornDown)
       return
     tornDown = true
+    delete win[CONTENT_BRIDGE_GUARD]
     window.removeEventListener('message', handleWindowMessage)
   }
 
@@ -194,7 +266,7 @@ function initBridge(): void {
     if (!data || typeof data !== 'object' || data.channel !== BRIDGE_CHANNEL)
       return
 
-    if (data.type === 'ANGE_PANEL_STATUS_PING') {
+    if (data.type === 'X_PANEL_STATUS_PING') {
       const requestId = typeof data.requestId === 'string' ? data.requestId : ''
       safeSendRuntimeMessage<{ ok?: boolean; session?: { origin?: string; username?: string } | null }>(
         { type: 'GET_STATE' },
@@ -204,7 +276,7 @@ function initBridge(): void {
           const session = resp?.session || null
           const connectedOrigin = session?.origin || ''
           postToPage({
-            type: 'ANGE_EXT_STATUS_PONG',
+            type: 'X_EXT_STATUS_PONG',
             requestId,
             installed: true,
             version: getExtensionVersion(),
@@ -218,7 +290,7 @@ function initBridge(): void {
       return
     }
 
-    if (data.type === 'ANGE_PANEL_CONNECT_REQUEST') {
+    if (data.type === 'X_PANEL_CONNECT_REQUEST') {
       const requestId = typeof data.requestId === 'string' ? data.requestId : ''
       const auth = readLegacyLocalAuth()
       const token = (typeof data.token === 'string' && data.token.trim()) ? data.token.trim() : (auth?.token || '')
@@ -228,7 +300,7 @@ function initBridge(): void {
 
       if (!token) {
         postToPage({
-          type: 'ANGE_EXT_CONNECT_RESULT',
+          type: 'X_EXT_CONNECT_RESULT',
           requestId,
           ok: false,
           version: getExtensionVersion(),
@@ -249,15 +321,19 @@ function initBridge(): void {
           origin: window.location.origin,
           token,
           username,
+          role: typeof data.role === 'number' ? data.role : auth?.role,
           language: typeof data.language === 'string' ? data.language : appSetting.language,
           theme: typeof data.theme === 'string' ? data.theme : appSetting.theme,
           globalRadiusEnabled: typeof data.globalRadiusEnabled === 'boolean' ? data.globalRadiusEnabled : radiusSetting.globalRadiusEnabled,
           globalRadiusPx: typeof data.globalRadiusPx === 'number' ? data.globalRadiusPx : radiusSetting.globalRadiusPx,
+          extensionSlogan: typeof data.extensionSlogan === 'string'
+            ? sanitizeExtensionSlogan(data.extensionSlogan)
+            : appSetting.extensionSlogan,
         },
         (resp, runtimeError) => {
           if (runtimeError) {
             postToPage({
-              type: 'ANGE_EXT_CONNECT_RESULT',
+              type: 'X_EXT_CONNECT_RESULT',
               requestId,
               ok: false,
               version: getExtensionVersion(),
@@ -267,7 +343,7 @@ function initBridge(): void {
           }
           const ok = Boolean(resp?.connected)
           postToPage({
-            type: 'ANGE_EXT_CONNECT_RESULT',
+            type: 'X_EXT_CONNECT_RESULT',
             requestId,
             ok,
             version: getExtensionVersion(),
@@ -282,7 +358,8 @@ function initBridge(): void {
       return
     }
 
-    if (data.type === 'ANGE_PANEL_SESSION' && typeof data.token === 'string' && data.token.trim()) {
+    if (data.type === 'X_PANEL_SESSION' && typeof data.token === 'string' && data.token.trim()) {
+      const auth = readLegacyLocalAuth()
       const appSetting = readLocalAppSetting()
       const radiusSetting = readLocalPanelRadius()
       safeSendRuntimeMessage<{ connected?: boolean; isNewConnection?: boolean; switched?: boolean }>(
@@ -291,17 +368,21 @@ function initBridge(): void {
           origin: window.location.origin,
           token: data.token.trim(),
           username: typeof data.username === 'string' ? data.username : '',
+          role: typeof data.role === 'number' ? data.role : auth?.role,
           language: typeof data.language === 'string' ? data.language : appSetting.language,
           theme: typeof data.theme === 'string' ? data.theme : appSetting.theme,
           globalRadiusEnabled: typeof data.globalRadiusEnabled === 'boolean' ? data.globalRadiusEnabled : radiusSetting.globalRadiusEnabled,
           globalRadiusPx: typeof data.globalRadiusPx === 'number' ? data.globalRadiusPx : radiusSetting.globalRadiusPx,
+          extensionSlogan: typeof data.extensionSlogan === 'string'
+            ? sanitizeExtensionSlogan(data.extensionSlogan)
+            : appSetting.extensionSlogan,
         },
         (resp, runtimeError) => {
           if (runtimeError)
             return
           if (resp?.connected) {
             postToPage({
-              type: 'ANGE_EXT_CONNECTED',
+              type: 'X_EXT_CONNECTED',
               isNewConnection: Boolean(resp.isNewConnection),
               switched: Boolean(resp.switched),
             })
@@ -311,7 +392,7 @@ function initBridge(): void {
       return
     }
 
-    if (data.type === 'ANGE_PANEL_SETTINGS') {
+    if (data.type === 'X_PANEL_SETTINGS') {
       safeSendRuntimeMessage({
         type: 'PANEL_SETTINGS_SYNC',
         origin: window.location.origin,
@@ -319,11 +400,12 @@ function initBridge(): void {
         language: typeof data.language === 'string' ? data.language : undefined,
         globalRadiusEnabled: typeof data.globalRadiusEnabled === 'boolean' ? data.globalRadiusEnabled : undefined,
         globalRadiusPx: typeof data.globalRadiusPx === 'number' ? data.globalRadiusPx : undefined,
+        extensionSlogan: typeof data.extensionSlogan === 'string' ? sanitizeExtensionSlogan(data.extensionSlogan) : undefined,
       })
       return
     }
 
-    if (data.type === 'ANGE_PANEL_LOGOUT') {
+    if (data.type === 'X_PANEL_LOGOUT') {
       safeSendRuntimeMessage({
         type: 'SESSION_LOGOUT',
         origin: window.location.origin,
@@ -353,10 +435,12 @@ function initBridge(): void {
               origin: window.location.origin,
               token: auth.token,
               username: auth.username,
+              role: auth.role,
               theme: app.theme,
               language: app.language,
               globalRadiusEnabled: radius.globalRadiusEnabled,
               globalRadiusPx: radius.globalRadiusPx,
+              extensionSlogan: app.extensionSlogan,
             })
           }
           else {
@@ -371,7 +455,7 @@ function initBridge(): void {
 
       if (msg.type === 'ANGE_SW_PAIRED_ACK') {
         postToPage({
-          type: 'ANGE_EXT_CONNECTED',
+          type: 'X_EXT_CONNECTED',
           isNewConnection: Boolean(msg.isNewConnection),
           switched: Boolean(msg.switched),
         })
@@ -380,7 +464,7 @@ function initBridge(): void {
 
       if (msg.type === 'ANGE_SW_DATA_UPDATED') {
         postToPage({
-          type: 'ANGE_EXT_DATA_UPDATED',
+          type: 'X_EXT_DATA_UPDATED',
           action: msg.action,
           count: msg.count,
         })
@@ -395,8 +479,8 @@ function initBridge(): void {
     return
   }
 
-  postToPage({ type: 'ANGE_EXT_READY', version: getExtensionVersion() })
-  postToPage({ type: 'ANGE_EXT_PROBE' })
+  postToPage({ type: 'X_EXT_READY', version: getExtensionVersion() })
+  postToPage({ type: 'X_EXT_PROBE' })
 
   // 兼容尚未升级的老版 X-Panel
   const legacyAuth = readLegacyLocalAuth()
@@ -408,12 +492,15 @@ function initBridge(): void {
       origin: window.location.origin,
       token: legacyAuth.token,
       username: legacyAuth.username,
+      role: legacyAuth.role,
       theme: appSetting.theme,
       language: appSetting.language,
       globalRadiusEnabled: radiusSetting.globalRadiusEnabled,
       globalRadiusPx: radiusSetting.globalRadiusPx,
+      extensionSlogan: appSetting.extensionSlogan,
     })
   }
 }
 
+initPageToastListener()
 initBridge()

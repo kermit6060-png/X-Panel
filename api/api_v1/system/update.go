@@ -30,7 +30,7 @@ import (
 )
 
 const (
-	defaultUpdateRepo       = "kermit6060-png/xqu-panel"
+	defaultUpdateRepo       = "kermit6060-png/X-Panel"
 	defaultUpdateAPIURL     = "https://api.github.com/repos/" + defaultUpdateRepo + "/releases/latest"
 	defaultUpdateWebLatest  = "https://github.com/" + defaultUpdateRepo + "/releases/latest"
 	defaultUpdateRawBase    = "https://raw.githubusercontent.com/" + defaultUpdateRepo
@@ -57,6 +57,7 @@ type githubReleasePayload struct {
 	Name        string               `json:"name"`
 	Body        string               `json:"body"`
 	HTMLURL     string               `json:"html_url"`
+	CreatedAt   string               `json:"created_at"`
 	PublishedAt string               `json:"published_at"`
 	Draft       bool                 `json:"draft"`
 	Prerelease  bool                 `json:"prerelease"`
@@ -109,7 +110,7 @@ func newDefaultUpdateDeps() updateDeps {
 			return runtime.GOARCH
 		},
 		apiURL: func() string {
-			if v := strings.TrimSpace(os.Getenv("ANGE_UPDATE_API_URL")); v != "" {
+			if v := strings.TrimSpace(os.Getenv("X_PANEL_UPDATE_API_URL")); v != "" {
 				return v
 			}
 			return defaultUpdateAPIURL
@@ -246,7 +247,7 @@ func isAllowedUpdateURL(rawURL, extraAllowedHost string) bool {
 	host := strings.ToLower(u.Hostname())
 	extraHost := strings.ToLower(strings.TrimSpace(extraAllowedHost))
 
-	// 测试或企业镜像通过 ANGE_UPDATE_API_URL 显式指定的同源 Host 放行（允许 http 本地环回测试）
+	// 测试或企业镜像通过 X_PANEL_UPDATE_API_URL 显式指定的同源 Host 放行（允许 http 本地环回测试）
 	if extraHost != "" && host == extraHost {
 		return u.Scheme == "https" || u.Scheme == "http"
 	}
@@ -369,7 +370,7 @@ func fetchLatestReleaseFallback(ctx context.Context, deps updateDeps, currentVer
 	arch := releaseArchLabel(deps.goArch())
 	var assets []githubReleaseAsset
 	if arch != "" {
-		assetName := fmt.Sprintf("xqu-panel_%s_linux_%s.tar.gz", norm, arch)
+		assetName := fmt.Sprintf("x-panel_%s_linux_%s.tar.gz", norm, arch)
 		assets = append(assets,
 			githubReleaseAsset{
 				Name:               assetName,
@@ -476,7 +477,7 @@ func resolveLatestRelease(ctx context.Context, deps updateDeps) (*resolvedReleas
 	arch := releaseArchLabel(goarch)
 	wantAsset := ""
 	if arch != "" {
-		wantAsset = fmt.Sprintf("xqu-panel_%s_linux_%s.tar.gz", latestVer, arch)
+		wantAsset = fmt.Sprintf("x-panel_%s_linux_%s.tar.gz", latestVer, arch)
 	}
 
 	var (
@@ -595,7 +596,7 @@ func downloadArchiveAndVerify(ctx context.Context, client *http.Client, rawURL, 
 		return "", fmt.Errorf("download update package returned HTTP %d", resp.StatusCode)
 	}
 
-	tmpFile, err := os.CreateTemp("", "xqu-panel-update-*.tar.gz")
+	tmpFile, err := os.CreateTemp("", "x-panel-update-*.tar.gz")
 	if err != nil {
 		return "", fmt.Errorf("create temp archive file failed: %w", err)
 	}
@@ -659,14 +660,14 @@ func extractBinaryFromTarGz(archivePath, targetDir string) (string, error) {
 		if strings.HasPrefix(cleanName, "/") || strings.HasPrefix(cleanName, "..") {
 			continue
 		}
-		if path.Base(cleanName) != "xqu-panel" {
+		if path.Base(cleanName) != "x-panel" {
 			continue
 		}
 		if hdr.Size <= 0 || hdr.Size > maxUpdateBinaryBytes {
 			return "", fmt.Errorf("unexpected binary size in archive: %d", hdr.Size)
 		}
 
-		outFile, createErr := os.CreateTemp(targetDir, ".xqu-panel.new-*")
+		outFile, createErr := os.CreateTemp(targetDir, ".x-panel.new-*")
 		if createErr != nil {
 			return "", fmt.Errorf("create staged binary in %s failed: %w", targetDir, createErr)
 		}
@@ -702,11 +703,11 @@ func extractBinaryFromTarGz(archivePath, targetDir string) (string, error) {
 		return outPath, nil
 	}
 
-	return "", errors.New("binary 'xqu-panel' not found in release archive")
+	return "", errors.New("binary 'x-panel' not found in release archive")
 }
 
 func checkTargetDirWritable(dir string) error {
-	probe, err := os.CreateTemp(dir, ".xqu-panel-write-check-*")
+	probe, err := os.CreateTemp(dir, ".x-panel-write-check-*")
 	if err != nil {
 		return err
 	}

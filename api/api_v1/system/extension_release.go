@@ -253,7 +253,7 @@ func (a About) GetExtensionRelease(c *gin.Context) {
 	}
 	extensionReleaseCacheMu.RUnlock()
 
-	apiURL := strings.TrimSpace(os.Getenv("ANGE_EXTENSION_RELEASES_URL"))
+	apiURL := strings.TrimSpace(os.Getenv("X_EXTENSION_RELEASES_URL"))
 	if apiURL == "" {
 		apiURL = defaultExtensionReleasesAPIURL
 	}

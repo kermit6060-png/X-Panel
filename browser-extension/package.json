@@ -1,6 +1,6 @@
 {
   "name": "x-panel-browser-extension",
-  "version": "1.0.2",
+  "version": "1.0.12",
   "private": true,
   "type": "module",
   "description": "X-Panel Chrome & Edge browser extension for quick bookmarking and folder-by-folder bookmark syncing",

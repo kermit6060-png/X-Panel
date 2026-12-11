@@ -64,20 +64,31 @@ func (a UsersApi) Create(c *gin.Context) {
 		Role:      param.Role,
 	}
 
-	// 验证账号是否存在
-	if _, err := mUser.CheckUsernameExist(param.Username); err != nil {
+	errUsernameExists := errors.New("username exists")
+	txErr := global.Db.Transaction(func(tx *gorm.DB) error {
+		var activeCount int64
+		if err := tx.Model(&models.User{}).Where("username = ?", mUser.Username).Count(&activeCount).Error; err != nil {
+			return err
+		}
+		if activeCount > 0 {
+			return errUsernameExists
+		}
+		// 清理历史软删除残留的同名记录，避免触发 user.username 唯一约束冲突
+		if err := tx.Unscoped().Where("username = ? AND deleted_at IS NOT NULL", mUser.Username).Delete(&models.User{}).Error; err != nil {
+			return err
+		}
+		return tx.Create(&mUser).Error
+	})
+	if errors.Is(txErr, errUsernameExists) {
 		apiReturn.Error(c, "该账号已存在")
 		return
 	}
-
-	userInfo, err := mUser.CreateOne()
-
-	if err != nil {
-		apiReturn.ErrorDatabase(c, err.Error())
+	if txErr != nil {
+		apiReturn.ErrorDatabase(c, txErr.Error())
 		return
 	}
 
-	apiReturn.SuccessData(c, gin.H{"userId": userInfo.ID})
+	apiReturn.SuccessData(c, gin.H{"userId": mUser.ID})
 }
 
 func (a UsersApi) Deletes(c *gin.Context) {
@@ -95,7 +106,10 @@ func (a UsersApi) Deletes(c *gin.Context) {
 		return
 	}
 
-	var deletedTokens []string
+	var (
+		deletedTokens      []string
+		remainingUserCount int64
+	)
 	txErr := global.Db.Transaction(func(tx *gorm.DB) error {
 		mitemIconGroup := models.ItemIconGroup{}
 
@@ -132,7 +146,7 @@ func (a UsersApi) Deletes(c *gin.Context) {
 			}
 		}
 
-		if err := tx.Where("id in ?", param.UserIds).Delete(&models.User{}).Error; err != nil {
+		if err := tx.Unscoped().Where("id in ?", param.UserIds).Delete(&models.User{}).Error; err != nil {
 			return err
 		}
 
@@ -142,6 +156,10 @@ func (a UsersApi) Deletes(c *gin.Context) {
 			return err
 		} else if count == 0 {
 			return ErrUsersApiAtLeastKeepOne
+		}
+
+		if err := tx.Model(&models.User{}).Count(&remainingUserCount).Error; err != nil {
+			return err
 		}
 
 		return nil
@@ -154,10 +172,25 @@ func (a UsersApi) Deletes(c *gin.Context) {
 		return
 	}
 	for _, tok := range deletedTokens {
-		global.UserToken.Delete(tok)
+		if global.UserToken != nil {
+			global.UserToken.Delete(tok)
+		}
 	}
 
-	apiReturn.Success(c)
+	// 删除账号后若全站仅剩不足 2 个账号，自动持久化关闭「多账号切换」
+	multiAccountSwitch := false
+	if remainingUserCount < 2 {
+		if global.SystemSetting != nil {
+			_ = global.SystemSetting.Set(systemSetting.PANEL_MULTI_ACCOUNT_SWITCH, false)
+		}
+	} else {
+		multiAccountSwitch = systemSetting.GetMultiAccountSwitchEnabled(global.SystemSetting)
+	}
+
+	apiReturn.SuccessData(c, gin.H{
+		"remainingUserCount": remainingUserCount,
+		"multiAccountSwitch": multiAccountSwitch,
+	})
 }
 
 func (a UsersApi) Update(c *gin.Context) {
@@ -224,6 +257,11 @@ func (a UsersApi) Update(c *gin.Context) {
 		}
 		if conflictCount > 0 {
 			return errUsernameExists
+		}
+
+		// 清理历史软删除残留的同名记录，避免改名时触发 user.username 唯一约束冲突
+		if err := tx.Unscoped().Where("username = ? AND deleted_at IS NOT NULL AND id != ?", param.Username, param.ID).Delete(&models.User{}).Error; err != nil {
+			return err
 		}
 
 		// 事务内校验，防止并发降级导致系统失去全部启用状态管理员
@@ -309,7 +347,24 @@ func (a UsersApi) GetList(c *gin.Context) {
 		return
 	}
 
-	apiReturn.SuccessListData(c, list, count)
+	var adminCount int64
+	if err := global.Db.Model(&models.User{}).Where("role = ? AND status = ?", 1, 1).Count(&adminCount).Error; err != nil {
+		apiReturn.ErrorDatabase(c, err.Error())
+		return
+	}
+
+	var totalUserCount int64
+	if err := global.Db.Model(&models.User{}).Count(&totalUserCount).Error; err != nil {
+		apiReturn.ErrorDatabase(c, err.Error())
+		return
+	}
+
+	apiReturn.SuccessData(c, gin.H{
+		"list":       list,
+		"count":      count,
+		"adminCount": adminCount,
+		"totalCount": totalUserCount,
+	})
 }
 
 func (a UsersApi) SetPublicVisitUser(c *gin.Context) {
@@ -352,4 +407,94 @@ func (a UsersApi) GetPublicVisitUser(c *gin.Context) {
 
 	// 没有此配置
 	apiReturn.ErrorDataNotFound(c)
+}
+
+func (a UsersApi) GetMultiAccountSwitch(c *gin.Context) {
+	var totalUserCount int64
+	if global.Db != nil {
+		_ = global.Db.Model(&models.User{}).Count(&totalUserCount).Error
+	}
+	enabled := totalUserCount >= 2 && systemSetting.GetMultiAccountSwitchEnabled(global.SystemSetting)
+	apiReturn.SuccessData(c, gin.H{
+		"enabled":        enabled,
+		"totalUserCount": totalUserCount,
+	})
+}
+
+func (a UsersApi) SetMultiAccountSwitch(c *gin.Context) {
+	type Req struct {
+		Enabled *bool `json:"enabled"`
+	}
+
+	req := Req{}
+	if err := c.ShouldBindBodyWith(&req, binding.JSON); err != nil {
+		apiReturn.ErrorParamFomat(c, err.Error())
+		return
+	}
+	if req.Enabled == nil {
+		apiReturn.ErrorParamFomat(c, "enabled is required")
+		return
+	}
+
+	if global.SystemSetting == nil {
+		apiReturn.Error(c, "set fail")
+		return
+	}
+
+	var totalUserCount int64
+	if global.Db != nil {
+		if err := global.Db.Model(&models.User{}).Count(&totalUserCount).Error; err != nil {
+			apiReturn.ErrorDatabase(c, err.Error())
+			return
+		}
+	}
+	if *req.Enabled && totalUserCount < 2 {
+		apiReturn.Error(c, "At least 2 accounts are required to enable multi-account switch")
+		return
+	}
+
+	if err := global.SystemSetting.Set(systemSetting.PANEL_MULTI_ACCOUNT_SWITCH, *req.Enabled); err != nil {
+		apiReturn.Error(c, "set fail")
+		return
+	}
+	apiReturn.SuccessData(c, gin.H{
+		"enabled":        *req.Enabled,
+		"totalUserCount": totalUserCount,
+	})
+}
+
+func (a UsersApi) GetSlogan(c *gin.Context) {
+	apiReturn.SuccessData(c, systemSetting.GetSloganConfig(global.SystemSetting))
+}
+
+func (a UsersApi) SetSlogan(c *gin.Context) {
+	type Req struct {
+		PanelSlogan     *string `json:"panelSlogan"`
+		ExtensionSlogan *string `json:"extensionSlogan"`
+	}
+
+	req := Req{}
+	if err := c.ShouldBindBodyWith(&req, binding.JSON); err != nil {
+		apiReturn.ErrorParamFomat(c, err.Error())
+		return
+	}
+	if req.PanelSlogan == nil && req.ExtensionSlogan == nil {
+		apiReturn.ErrorParamFomat(c, "panelSlogan or extensionSlogan is required")
+		return
+	}
+
+	next := systemSetting.GetSloganConfig(global.SystemSetting)
+	if req.PanelSlogan != nil {
+		next.PanelSlogan = *req.PanelSlogan
+	}
+	if req.ExtensionSlogan != nil {
+		next.ExtensionSlogan = *req.ExtensionSlogan
+	}
+
+	saved, err := systemSetting.SetSloganConfig(global.SystemSetting, next)
+	if err != nil {
+		apiReturn.Error(c, "set fail")
+		return
+	}
+	apiReturn.SuccessData(c, saved)
 }

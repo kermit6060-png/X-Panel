@@ -652,31 +652,51 @@ onMounted(() => {
   gap: 5px;
   height: 32px;
   padding: 0 12px;
-  border-radius: var(--sp-ui-radius-xs);
-  border: 1px solid color-mix(in srgb, var(--sp-crimson) 32%, transparent);
-  background-color: color-mix(in srgb, var(--sp-crimson) 8%, transparent);
-  color: var(--sp-crimson);
+  border-radius: var(--sp-ui-radius-sm);
+  border: none;
+  background-color: rgba(200, 50, 50, 0.10);
+  color: #c83232;
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: border-color var(--sp-dur-fast) var(--sp-ease),
-              background-color var(--sp-dur-fast) var(--sp-ease),
+  transition: background-color var(--sp-dur-fast) var(--sp-ease),
               color var(--sp-dur-fast) var(--sp-ease),
               transform var(--sp-dur-fast) var(--sp-ease);
 }
 
 .sp-fm-batch-delete-btn:hover:not(:disabled) {
-  border-color: var(--sp-crimson);
-  background-color: color-mix(in srgb, var(--sp-crimson) 14%, transparent);
+  background-color: rgba(200, 50, 50, 0.16);
+  color: #b42828;
 }
 
 .sp-fm-batch-delete-btn:active:not(:disabled) {
+  background-color: rgba(200, 50, 50, 0.22);
+  color: #991b1b;
   transform: scale(0.98);
 }
 
 .sp-fm-batch-delete-btn:focus-visible {
-  outline: 2px solid var(--sp-crimson);
+  outline: 2px solid #c83232;
   outline-offset: 1px;
+}
+
+:global(.dark) .sp-fm-batch-delete-btn {
+  background-color: rgba(248, 113, 113, 0.14);
+  color: #f87171;
+}
+
+:global(.dark) .sp-fm-batch-delete-btn:hover:not(:disabled) {
+  background-color: rgba(248, 113, 113, 0.22);
+  color: #fca5a5;
+}
+
+:global(.dark) .sp-fm-batch-delete-btn:active:not(:disabled) {
+  background-color: rgba(248, 113, 113, 0.28);
+  color: #f87171;
+}
+
+:global(.dark) .sp-fm-batch-delete-btn:focus-visible {
+  outline-color: #f87171;
 }
 
 .sp-fm-batch-delete-btn:disabled {

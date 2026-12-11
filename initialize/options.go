@@ -38,15 +38,36 @@ func parseBoolEnv(raw string, defaultVal bool) bool {
 	}
 }
 
+// envFirst returns the first non-empty value among the given env vars.
+// New X_PANEL_* names take precedence; legacy ANGE_* names are still honored
+// so service files written by older installers keep working.
+func envFirst(keys ...string) string {
+	for _, k := range keys {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func lookupEnvFirst(keys ...string) (string, bool) {
+	for _, k := range keys {
+		if v, ok := os.LookupEnv(k); ok && strings.TrimSpace(v) != "" {
+			return v, true
+		}
+	}
+	return "", false
+}
+
 // ParseRuntimeFlags 解析 CLI 参数；支持 -port/-host/-data-dir/-web-dir/-log-file/-version/-config/-password-reset。
 func ParseRuntimeFlags(fs *flag.FlagSet, args []string) (RuntimeOptions, error) {
 	var opts RuntimeOptions
 	fs.BoolVar(&opts.GenConfig, "config", false, "Generate configuration file (conf/conf.ini) and exit")
 	fs.BoolVar(&opts.ResetPassword, "password-reset", false, "Reset the password of the first admin user and exit")
 	fs.BoolVar(&opts.ShowVersion, "version", false, "Print version information and exit")
-	fs.StringVar(&opts.Port, "port", "", "Custom HTTP listen port (1-65535), overrides ANGE_PORT and conf.ini")
-	fs.StringVar(&opts.Host, "host", "", "Custom HTTP bind host (e.g. 0.0.0.0, 127.0.0.1, 192.168.1.1), overrides ANGE_HOST and conf.ini")
-	fs.StringVar(&opts.DataDir, "data-dir", "", "Data directory storing conf/, database/, uploads/, runtime/ (overrides ANGE_DATA_DIR)")
+	fs.StringVar(&opts.Port, "port", "", "Custom HTTP listen port (1-65535), overrides X_PANEL_PORT and conf.ini")
+	fs.StringVar(&opts.Host, "host", "", "Custom HTTP bind host (e.g. 0.0.0.0, 127.0.0.1, 192.168.1.1), overrides X_PANEL_HOST and conf.ini")
+	fs.StringVar(&opts.DataDir, "data-dir", "", "Data directory storing conf/, database/, uploads/, runtime/ (overrides X_PANEL_DATA_DIR)")
 	fs.StringVar(&opts.WebDir, "web-dir", "", "Optional external frontend directory overriding embedded web assets")
 	fs.BoolVar(&opts.LogFile, "log-file", true, "Write rotating log file under runtime/runlog (set false for stdout-only journald/OpenWrt logread)")
 
@@ -103,10 +124,10 @@ func ResolveEffectiveListenAddr() (addr string, host string, port int, err error
 	}
 	return ResolveListenAddr(
 		global.ListenHost,
-		os.Getenv("ANGE_HOST"),
+		envFirst("X_PANEL_HOST", "ANGE_HOST"),
 		cfgHost,
 		global.ListenPort,
-		os.Getenv("ANGE_PORT"),
+		envFirst("X_PANEL_PORT", "ANGE_PORT"),
 		cfgPort,
 	)
 }
@@ -136,14 +157,14 @@ func ApplyRuntimeOptions(opts RuntimeOptions) error {
 		if strings.TrimSpace(global.BUILDCOMMIT) != "" {
 			commitSuffix = ", commit " + strings.TrimSpace(global.BUILDCOMMIT)
 		}
-		fmt.Printf("AnGe-Panel v%s (%s/%s, %s%s)\n", strings.TrimSpace(v.Version), runtime.GOOS, runtime.GOARCH, runtime.Version(), commitSuffix)
+		fmt.Printf("X-Panel v%s (%s/%s, %s%s)\n", strings.TrimSpace(v.Version), runtime.GOOS, runtime.GOARCH, runtime.Version(), commitSuffix)
 		os.Exit(0)
 	}
 
-	// 日志写入策略：显式 -log-file > ANGE_LOG_FILE > 默认 true
+	// 日志写入策略：显式 -log-file > X_PANEL_LOG_FILE > 默认 true
 	if opts.LogFileSet {
 		global.LogToFile = opts.LogFile
-	} else if envLog, ok := os.LookupEnv("ANGE_LOG_FILE"); ok && strings.TrimSpace(envLog) != "" {
+	} else if envLog, ok := lookupEnvFirst("X_PANEL_LOG_FILE", "ANGE_LOG_FILE"); ok && strings.TrimSpace(envLog) != "" {
 		global.LogToFile = parseBoolEnv(envLog, true)
 	} else {
 		global.LogToFile = true
@@ -164,10 +185,10 @@ func ApplyRuntimeOptions(opts RuntimeOptions) error {
 		execDir = filepath.Dir(exePath)
 	}
 
-	// 决定外部前端目录（显式 -web-dir / ANGE_WEB_DIR > origCwd/web > execDir/web；若均不存在则置空走内置 embed.FS）
+	// 决定外部前端目录（显式 -web-dir / X_PANEL_WEB_DIR > origCwd/web > execDir/web；若均不存在则置空走内置 embed.FS）
 	rawWebDir := strings.TrimSpace(opts.WebDir)
 	if rawWebDir == "" {
-		rawWebDir = strings.TrimSpace(os.Getenv("ANGE_WEB_DIR"))
+		rawWebDir = envFirst("X_PANEL_WEB_DIR", "ANGE_WEB_DIR")
 	}
 	if rawWebDir != "" {
 		if absWeb, absErr := filepath.Abs(rawWebDir); absErr == nil {
@@ -183,11 +204,11 @@ func ApplyRuntimeOptions(opts RuntimeOptions) error {
 		global.WebDir = ""
 	}
 
-	// 决定数据目录：显式 -data-dir 始终生效；非 Docker 模式下支持 ANGE_DATA_DIR。
-	// （Docker 容器内由 entrypoint.sh 通过 ANGE_DATA_DIR 建立 /app/* -> /data/* 软链，保持 CWD=/app 不变）
+	// 决定数据目录：显式 -data-dir 始终生效；非 Docker 模式下支持 X_PANEL_DATA_DIR。
+	// （Docker 容器内由 entrypoint.sh 通过 X_PANEL_DATA_DIR 建立 /app/* -> /data/* 软链，保持 CWD=/app 不变）
 	rawDataDir := strings.TrimSpace(opts.DataDir)
 	if rawDataDir == "" && global.ISDOCKER == "" {
-		rawDataDir = strings.TrimSpace(os.Getenv("ANGE_DATA_DIR"))
+		rawDataDir = envFirst("X_PANEL_DATA_DIR", "ANGE_DATA_DIR")
 	}
 
 	// 在切换工作目录前先探测外部 seed 目录位置

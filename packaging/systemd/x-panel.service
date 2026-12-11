@@ -1,0 +1,17 @@
+[Unit]
+Description=X-Panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=x-panel
+Group=x-panel
+WorkingDirectory=/opt/x-panel
+ExecStart=/opt/x-panel/x-panel
+Restart=always
+RestartSec=2
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target

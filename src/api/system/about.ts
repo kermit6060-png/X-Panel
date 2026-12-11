@@ -8,6 +8,8 @@ export interface AboutInfo {
   goArch?: string
   archLabel?: string
   canSelfUpdate?: boolean
+  panelSlogan?: string
+  extensionSlogan?: string
 }
 
 export interface UpdateCheckResult {
@@ -29,6 +31,17 @@ export interface UpdateApplyResult {
   restarting: boolean
 }
 
+export interface ExtensionReleaseInfo {
+  tagName: string
+  version: string
+  assetName: string
+  assetSize: number
+  downloadUrl: string
+  releaseUrl: string
+  publishedAt: string
+  source: 'github_api' | 'fallback' | string
+}
+
 export function get<T = AboutInfo>() {
   return post<T>({
     url: '/about',
@@ -44,5 +57,11 @@ export function checkUpdate<T = UpdateCheckResult>() {
 export function applyUpdate<T = UpdateApplyResult>() {
   return post<T>({
     url: '/system/update/apply',
+  })
+}
+
+export function getLatestExtensionRelease<T = ExtensionReleaseInfo>() {
+  return post<T>({
+    url: '/system/extension/latest',
   })
 }

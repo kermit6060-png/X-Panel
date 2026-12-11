@@ -9,8 +9,8 @@ import type {
 } from '@/shared/types'
 import { translate } from '@/shared/i18n'
 import { buildTextIconInfo } from '@/shared/textIcon'
+import { findDuplicateItemInTypeGroups } from '@/shared/contextMenu'
 import {
-  extractItemDomainKey,
   extractPrimaryDomainLabel,
   extractTitlePrefix,
   formatUrlToRoot,
@@ -83,9 +83,9 @@ const selectedGroup = computed(() =>
 )
 
 /**
- * 重复检测（对齐后端与网站导航域名规则）：
- * - 在当前分类下：网站导航按完整域名或精确 URL 匹配，网页收藏按精确 URL 匹配；
- * - 同时检查另一分类中是否存在完全相同的 URL（防后端全表唯一校验冲突）。
+ * 重复检测（与后端一致：网站导航与网页收藏分类严格隔离）：
+ * - 网站导航：在网站导航分类内按完整域名或精确 URL 匹配；
+ * - 网页收藏：在网页收藏分类内按精确 URL 匹配。
  */
 const duplicateMatch = computed<{
   item: PanelItem
@@ -94,30 +94,18 @@ const duplicateMatch = computed<{
 } | null>(() => {
   if (!effectiveUrl.value)
     return null
-  const targetNorm = normalizeUrlForExactMatch(effectiveUrl.value)
-  const targetDomain = extractItemDomainKey(effectiveUrl.value)
-
-  const currentList = props.allGroupsByType[props.targetType]
-  for (const g of currentList) {
-    for (const item of g.items) {
-      const exactSame = normalizeUrlForExactMatch(item.url) === targetNorm
-      const domainSame = props.targetType === 'website' && Boolean(targetDomain) && extractItemDomainKey(item.url) === targetDomain
-      if (exactSame || domainSame) {
-        return { item, groupTitle: g.title, groupType: props.targetType }
-      }
-    }
+  const found = findDuplicateItemInTypeGroups(
+    props.targetType,
+    effectiveUrl.value,
+    props.allGroupsByType[props.targetType],
+  )
+  if (!found)
+    return null
+  return {
+    item: found.item,
+    groupTitle: found.group.title,
+    groupType: props.targetType,
   }
-
-  const otherType: GroupType = props.targetType === 'website' ? 'webpage' : 'website'
-  for (const g of props.allGroupsByType[otherType]) {
-    for (const item of g.items) {
-      if (normalizeUrlForExactMatch(item.url) === targetNorm) {
-        return { item, groupTitle: g.title, groupType: otherType }
-      }
-    }
-  }
-
-  return null
 })
 
 const isDuplicate = computed(() => Boolean(duplicateMatch.value))
@@ -303,7 +291,8 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
 
 <template>
   <form class="quick-form" @submit.prevent="handleSubmit">
-    <!-- 1. 当前网页 -->
+    <div class="quick-body">
+      <!-- 1. 当前网页 -->
     <section class="section-block">
       <div class="label-row">
         <span class="field-label">{{ t('currentPage') }}</span>
@@ -332,36 +321,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
       </div>
     </section>
 
-    <!-- 2. 添加到（网站导航 | 网页收藏） -->
-    <section class="section-block">
-      <div class="label-row">
-        <span class="field-label">{{ t('addTo') }}</span>
-      </div>
-      <div class="segmented-track cols-2" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          class="segmented-btn"
-          :class="{ active: targetType === 'website' }"
-          :aria-selected="targetType === 'website'"
-          @click="emit('change-target', 'website')"
-        >
-          {{ t('websiteNav') }}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="segmented-btn"
-          :class="{ active: targetType === 'webpage' }"
-          :aria-selected="targetType === 'webpage'"
-          @click="emit('change-target', 'webpage')"
-        >
-          {{ t('webpageFav') }}
-        </button>
-      </div>
-    </section>
-
-    <!-- 3. 图标（自动获取；检测到重复时不提取任何图标） -->
+    <!-- 2. 图标（自动获取；检测到重复时不提取任何图标） -->
     <section class="icon-row" :class="{ 'is-muted': isDuplicate || awaitingDupCheck }">
       <div class="icon-meta">
         <div class="field-label">{{ t('iconLabel') }}</div>
@@ -394,7 +354,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
       </div>
     </section>
 
-    <!-- 4. 标题 + 提取标题 | 域名前缀 | 域名 -->
+    <!-- 3. 标题 + 提取标题 | 域名前缀 | 域名 -->
     <section class="section-block">
       <div class="label-row">
         <label class="field-label" for="quick-title-input">{{ t('titleLabel') }}</label>
@@ -423,7 +383,10 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
             :disabled="controlsDisabled"
             @click="applyPrimaryDomain"
           >
-            {{ t('extractDomain') }}
+            <span>{{ t('extractDomain') }}</span>
+            <svg class="inline-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4.25 2.5L7.75 6L4.25 9.5" />
+            </svg>
           </button>
         </div>
       </div>
@@ -443,98 +406,155 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
       <p v-if="titleError" class="inline-warn">{{ titleError }}</p>
     </section>
 
+    <div class="section-divider" aria-hidden="true" />
+
+    <!-- 4. 添加到（网站导航 | 网页收藏） -->
+    <section class="section-block">
+      <div class="label-row">
+        <span class="field-label">{{ t('addTo') }}</span>
+      </div>
+      <div class="segmented-track cols-2" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          class="segmented-btn"
+          :class="{ active: targetType === 'website' }"
+          :aria-selected="targetType === 'website'"
+          @click="emit('change-target', 'website')"
+        >
+          {{ t('websiteNav') }}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="segmented-btn"
+          :class="{ active: targetType === 'webpage' }"
+          :aria-selected="targetType === 'webpage'"
+          @click="emit('change-target', 'webpage')"
+        >
+          {{ t('webpageFav') }}
+        </button>
+      </div>
+    </section>
+
     <!-- 5. 分组（纯净分组选择，取消新建分组） -->
-    <section ref="dropdownRef" class="section-block group-section">
+    <section class="section-block group-section">
       <div class="label-row">
         <span class="field-label">{{ t('groupLabel') }}</span>
       </div>
 
       <div v-if="(loadingGroups || awaitingDupCheck) && groups.length === 0" class="skeleton-line field-skeleton" />
-      <button
-        v-else
-        type="button"
-        class="select-trigger"
-        :class="{ 'is-open': groupDropdownOpen }"
-        :disabled="controlsDisabled"
-        :aria-expanded="groupDropdownOpen"
-        @click="groupDropdownOpen = !groupDropdownOpen"
-      >
-        <span class="select-value">
-          {{ selectedGroup ? selectedGroup.title : t('noGroups') }}
-        </span>
-        <svg
-          class="select-chevron"
-          :class="{ rotated: groupDropdownOpen }"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-          stroke-linejoin="round"
+      <div v-else ref="dropdownRef" class="group-select-wrap">
+        <button
+          type="button"
+          class="select-trigger"
+          :class="{ 'is-open': groupDropdownOpen }"
+          :disabled="controlsDisabled"
+          :aria-expanded="groupDropdownOpen"
+          @click="groupDropdownOpen = !groupDropdownOpen"
         >
-          <polyline points="6 9 12 15 18 9" />
-        </svg>
-      </button>
-
-      <div v-if="groupDropdownOpen && !controlsDisabled" class="group-dropdown" role="listbox">
-        <div class="group-list-scroll">
-          <button
-            v-for="g in groups"
-            :key="g.id"
-            type="button"
-            class="group-option"
-            :class="{ active: selectedGroup?.id === g.id }"
-            role="option"
-            :aria-selected="selectedGroup?.id === g.id"
-            @click="pickGroup(g.id)"
+          <span class="select-value">
+            {{ selectedGroup ? selectedGroup.title : t('noGroups') }}
+          </span>
+          <svg
+            class="select-chevron"
+            :class="{ rotated: groupDropdownOpen }"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
           >
-            <span class="group-option-name">{{ g.title }}</span>
-            <span class="group-option-right">
-              <svg v-if="g.isPrivate" class="lock-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-              </svg>
-              <span class="group-option-count tabular">{{ g.items.length }}</span>
-            </span>
-          </button>
-          <div v-if="groups.length === 0" class="group-empty">{{ t('noGroups') }}</div>
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        </button>
+
+        <div v-if="groupDropdownOpen && !controlsDisabled" class="group-dropdown" role="listbox">
+          <div class="group-list-scroll">
+            <button
+              v-for="g in groups"
+              :key="g.id"
+              type="button"
+              class="group-option"
+              :class="{ active: selectedGroup?.id === g.id }"
+              role="option"
+              :aria-selected="selectedGroup?.id === g.id"
+              @click="pickGroup(g.id)"
+            >
+              <span class="group-option-name">{{ g.title }}</span>
+              <span class="group-option-right">
+                <svg v-if="g.isPrivate" class="lock-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+                <span class="group-option-count tabular">{{ g.items.length }}</span>
+              </span>
+            </button>
+            <div v-if="groups.length === 0" class="group-empty">{{ t('noGroups') }}</div>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- 报错提示（清爽纯文字，不加卡片外框） -->
-    <p v-if="submitErrorText" class="feedback-line is-error" role="alert">
-      {{ submitErrorText }}
-    </p>
+    </div>
 
-    <!-- 6. 底部主按钮（重复时保持原名称并置灰不可点击） -->
-    <button
-      type="submit"
-      class="btn-primary submit-btn"
-      :class="{ 'is-success': Boolean(submitSuccessText) }"
-      :disabled="controlsDisabled || submitting || !selectedGroup"
-    >
-      <svg v-if="submitSuccessText" class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <polyline points="20 6 9 17 4 12" />
-      </svg>
-      <span>{{ primaryBtnLabel }}</span>
-    </button>
+    <!-- 底部操作区（与同步收藏夹统一顶部分隔线） -->
+    <footer class="quick-footer">
+      <!-- 报错提示（清爽纯文字，不加卡片外框） -->
+      <p v-if="submitErrorText" class="feedback-line is-error" role="alert">
+        {{ submitErrorText }}
+      </p>
+
+      <!-- 6. 底部主按钮（重复时保持原名称并置灰不可点击） -->
+      <button
+        type="submit"
+        class="btn-primary submit-btn"
+        :class="{ 'is-success': Boolean(submitSuccessText) }"
+        :disabled="controlsDisabled || submitting || !selectedGroup"
+      >
+        <svg v-if="submitSuccessText" class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="20 6 9 17 4 12" />
+        </svg>
+        <span>{{ primaryBtnLabel }}</span>
+      </button>
+    </footer>
   </form>
 </template>
 
 <style scoped>
 /* 内容区内边距与段落间距复用主站弹窗（16px 水平边距 + 14px 模块间距） */
 .quick-form {
-  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+}
+
+.quick-body {
+  padding: 14px 16px 14px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.quick-footer {
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--sp-border);
+  background-color: var(--sp-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .section-block {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.section-divider {
+  height: 1px;
+  background-color: var(--sp-border);
+  flex-shrink: 0;
 }
 
 .label-row {
@@ -665,11 +685,12 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
   letter-spacing: -0.02em;
 }
 
-/* 标题右侧工具：提取标题 | 域名前缀 | 域名 */
+/* 标题右侧工具：提取标题 | 域名前缀 | 域名 >（颜色与样式对齐设置页「重新检测 >」） */
 .title-tools {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
 }
 
 .title-tools.is-disabled {
@@ -677,20 +698,35 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
 }
 
 .tool-link {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
-  color: var(--sp-ink-muted);
+  line-height: 1.4;
+  color: var(--sp-accent);
   display: inline-flex;
   align-items: center;
-  transition: color var(--sp-dur-fast) var(--sp-ease);
+  gap: 2px;
+  white-space: nowrap;
+  transition: color var(--sp-dur-fast) var(--sp-ease), opacity var(--sp-dur-fast) var(--sp-ease);
 }
 
 .tool-link:hover:not(:disabled) {
-  color: var(--sp-accent);
+  color: var(--sp-accent-hover);
+}
+
+.tool-link .inline-chevron {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  transition: transform var(--sp-dur-fast) var(--sp-ease);
+}
+
+.tool-link:hover:not(:disabled) .inline-chevron {
+  transform: translateX(1.5px);
 }
 
 .tool-sep {
   font-size: 11px;
+  line-height: 1;
   color: var(--sp-border-strong);
 }
 
@@ -701,7 +737,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
 }
 
 /* 分组下拉（100% 复用主站 NSelect size="medium"） */
-.group-section {
+.group-select-wrap {
   position: relative;
 }
 
@@ -769,7 +805,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
   position: absolute;
   left: 0;
   right: 0;
-  bottom: calc(100% + 4px);
+  bottom: calc(100% + 5px);
   z-index: 30;
   border-radius: var(--sp-ui-radius-sm);
   background-color: var(--sp-surface);
@@ -844,7 +880,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
 
 /* 报错提示（清爽纯文字行） */
 .feedback-line {
-  margin: -4px 0 -2px;
+  margin: 0;
   font-size: 12.5px;
   line-height: 1.45;
   word-break: break-word;
@@ -852,9 +888,5 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
 
 .feedback-line.is-error {
   color: var(--sp-crimson);
-}
-
-.submit-btn {
-  margin-top: 2px;
 }
 </style>

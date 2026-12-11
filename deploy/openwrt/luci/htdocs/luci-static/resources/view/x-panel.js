@@ -31,7 +31,7 @@ function buildPanelUrl(port) {
 	if (host.indexOf(':') !== -1 && host.charAt(0) !== '[') {
 		host = '[' + host + ']';
 	}
-	return 'http://' + host + ':' + (port || '3006');
+	return 'http://' + host + ':' + (port || '3005');
 }
 
 function renderStatus(isRunning, port) {
@@ -66,7 +66,7 @@ return view.extend({
 
 	render: function (data) {
 		var isRunning = data[1];
-		var currentPort = uci.get('x-panel', 'main', 'port') || '3006';
+		var currentPort = uci.get('x-panel', 'main', 'port') || '3005';
 		var m, s, o;
 
 		m = new form.Map(
@@ -85,7 +85,7 @@ return view.extend({
 				]).then(function (res) {
 					var viewEl = document.getElementById('ange_panel_status');
 					if (viewEl) {
-						var p = uci.get('x-panel', 'main', 'port') || '3006';
+						var p = uci.get('x-panel', 'main', 'port') || '3005';
 						L.dom.content(viewEl, renderStatus(res[1], p));
 					}
 				});
@@ -105,10 +105,10 @@ return view.extend({
 		o.default = '1';
 
 		o = s.option(form.Value, 'port', _('监听端口'),
-			_('自定义 Web 访问端口（1–65535），默认 3006。'));
+			_('自定义 Web 访问端口（1–65535），默认 3005。'));
 		o.datatype = 'port';
-		o.placeholder = '3006';
-		o.default = '3006';
+		o.placeholder = '3005';
+		o.default = '3005';
 		o.rmempty = false;
 
 		o = s.option(form.Value, 'host', _('绑定地址'),

@@ -8,6 +8,7 @@ import {
   DEFAULT_CONTROL_BG_OPACITY,
   clampControlBgOpacity,
   computeControlSurfaceCssVars,
+  resolveControlBgHoverOpacity,
 } from '@/utils/surfaceAppearance'
 
 export interface ComputedRadiusTokens {
@@ -198,6 +199,55 @@ export function useTheme() {
         textColorGhostHoverInfo: accentHover,
         textColorGhostPressedInfo: accentPressed,
         textColorGhostFocusInfo: accentHover,
+        // 全站警示/危险按钮统一为同一套沉稳低眩光暖红（覆盖 warning / error，弹窗确认与次级警示保持同系一致）
+        colorError: dark ? '#B92B2B' : '#C83232',
+        colorHoverError: dark ? '#CF3636' : '#B42828',
+        colorPressedError: dark ? '#9A2222' : '#991B1B',
+        colorFocusError: dark ? '#CF3636' : '#B42828',
+        colorDisabledError: dark ? '#B92B2B' : '#C83232',
+        borderError: dark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid rgba(200, 50, 50, 0.24)',
+        borderHoverError: dark ? '1px solid rgba(248, 113, 113, 0.34)' : '1px solid rgba(200, 50, 50, 0.42)',
+        borderPressedError: dark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid rgba(200, 50, 50, 0.42)',
+        borderFocusError: dark ? '1px solid rgba(248, 113, 113, 0.42)' : '1px solid rgba(200, 50, 50, 0.52)',
+        borderDisabledError: dark ? '1px solid rgba(255, 255, 255, 0.06)' : '1px solid rgba(200, 50, 50, 0.2)',
+        rippleColorError: dark ? 'rgba(248, 113, 113, 0.24)' : 'rgba(200, 50, 50, 0.22)',
+        textColorError: dark ? '#F4F4F5' : '#FFFFFF',
+        textColorHoverError: '#FFFFFF',
+        textColorPressedError: dark ? '#F4F4F5' : '#FFFFFF',
+        textColorFocusError: '#FFFFFF',
+        textColorDisabledError: dark ? '#F4F4F5' : '#FFFFFF',
+        textColorTextError: dark ? '#F87171' : '#C83232',
+        textColorTextHoverError: dark ? '#FCA5A5' : '#B42828',
+        textColorTextPressedError: dark ? '#F87171' : '#991B1B',
+        textColorTextFocusError: dark ? '#FCA5A5' : '#B42828',
+        textColorGhostError: dark ? '#F87171' : '#C83232',
+        textColorGhostHoverError: dark ? '#FCA5A5' : '#B42828',
+        textColorGhostPressedError: dark ? '#F87171' : '#991B1B',
+        textColorGhostFocusError: dark ? '#FCA5A5' : '#B42828',
+        colorWarning: dark ? '#B92B2B' : '#C83232',
+        colorHoverWarning: dark ? '#CF3636' : '#B42828',
+        colorPressedWarning: dark ? '#9A2222' : '#991B1B',
+        colorFocusWarning: dark ? '#CF3636' : '#B42828',
+        colorDisabledWarning: dark ? '#B92B2B' : '#C83232',
+        borderWarning: dark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid rgba(200, 50, 50, 0.24)',
+        borderHoverWarning: dark ? '1px solid rgba(248, 113, 113, 0.34)' : '1px solid rgba(200, 50, 50, 0.42)',
+        borderPressedWarning: dark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid rgba(200, 50, 50, 0.42)',
+        borderFocusWarning: dark ? '1px solid rgba(248, 113, 113, 0.42)' : '1px solid rgba(200, 50, 50, 0.52)',
+        borderDisabledWarning: dark ? '1px solid rgba(255, 255, 255, 0.06)' : '1px solid rgba(200, 50, 50, 0.2)',
+        rippleColorWarning: dark ? 'rgba(248, 113, 113, 0.24)' : 'rgba(200, 50, 50, 0.22)',
+        textColorWarning: dark ? '#F4F4F5' : '#FFFFFF',
+        textColorHoverWarning: '#FFFFFF',
+        textColorPressedWarning: dark ? '#F4F4F5' : '#FFFFFF',
+        textColorFocusWarning: '#FFFFFF',
+        textColorDisabledWarning: dark ? '#F4F4F5' : '#FFFFFF',
+        textColorTextWarning: dark ? '#F87171' : '#C83232',
+        textColorTextHoverWarning: dark ? '#FCA5A5' : '#B42828',
+        textColorTextPressedWarning: dark ? '#F87171' : '#991B1B',
+        textColorTextFocusWarning: dark ? '#FCA5A5' : '#B42828',
+        textColorGhostWarning: dark ? '#F87171' : '#C83232',
+        textColorGhostHoverWarning: dark ? '#FCA5A5' : '#B42828',
+        textColorGhostPressedWarning: dark ? '#F87171' : '#991B1B',
+        textColorGhostFocusWarning: dark ? '#FCA5A5' : '#B42828',
       },
       Card: {
         borderRadius: radiusBase,
@@ -439,7 +489,8 @@ export function useTheme() {
     const dark = isDark.value
     const clean = panelState.panelConfig.cleanCanvasMode === true
     const opacity = clampControlBgOpacity(panelState.panelConfig.controlBgOpacity, DEFAULT_CONTROL_BG_OPACITY)
-    return computeControlSurfaceCssVars(opacity, dark, clean, isDarkBackground.value)
+    const hoverOpacity = resolveControlBgHoverOpacity(panelState.panelConfig.controlBgHoverOpacity, opacity)
+    return computeControlSurfaceCssVars(opacity, dark, clean, isDarkBackground.value, hoverOpacity)
   })
 
   watch(

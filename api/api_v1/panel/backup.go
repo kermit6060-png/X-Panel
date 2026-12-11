@@ -431,7 +431,7 @@ func prepareImportGroups(userID uint, rawGroups []importOverwriteGroup, urlRewri
 	totalItems := 0
 	for gi, entry := range ordered {
 		g := entry.raw
-		title := truncateRunes(strings.TrimSpace(g.Title), 200)
+		title := truncateRunes(strings.TrimSpace(g.Title), maxGroupTitleRunes)
 		if title == "" {
 			return nil, 0, fmt.Errorf("Group #%d title is empty", gi+1)
 		}
@@ -536,6 +536,71 @@ type importSaveStats struct {
 	SkippedItems int
 }
 
+func normalizeImportDedupMode(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "auto":
+		return "", nil
+	case "domain":
+		return "domain", nil
+	case "url":
+		return "url", nil
+	default:
+		return "", errors.New("Invalid dedupMode")
+	}
+}
+
+// extractItemExactURLKey 提取规范化完整链接作为按链接去重键（与扩展端 normalizeUrlForExactMatch 同构）：
+//   - 统一 scheme 与 host 小写、去除 host 末尾点号与默认端口（http:80 / https:443）
+//   - 去除路径末尾多余斜杠（"/" -> ""，"/a/b/" -> "/a/b"），保留完整路径、查询串与锚点
+func extractItemExactURLKey(rawURL string) string {
+	s := strings.TrimSpace(rawURL)
+	if s == "" {
+		return ""
+	}
+	if strings.HasPrefix(s, "//") {
+		s = "https:" + s
+	} else if !strings.Contains(s, "://") {
+		if strings.HasPrefix(s, "/") {
+			return strings.TrimRight(strings.ToLower(s), "/")
+		}
+		s = "https://" + s
+	}
+	u, err := neturl.Parse(s)
+	if err != nil {
+		return strings.ToLower(s)
+	}
+	scheme := strings.ToLower(strings.TrimSpace(u.Scheme))
+	host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(u.Hostname()), "."))
+	if scheme == "" || host == "" {
+		return strings.ToLower(s)
+	}
+	port := strings.TrimSpace(u.Port())
+	if (scheme == "http" && port == "80") || (scheme == "https" && port == "443") {
+		port = ""
+	}
+	authority := host
+	if port != "" {
+		authority = net.JoinHostPort(host, port)
+	} else if strings.Contains(host, ":") {
+		authority = "[" + host + "]"
+	}
+	pathStr := strings.TrimRight(u.EscapedPath(), "/")
+	var b strings.Builder
+	b.WriteString(scheme)
+	b.WriteString("://")
+	b.WriteString(authority)
+	b.WriteString(pathStr)
+	if u.RawQuery != "" {
+		b.WriteByte('?')
+		b.WriteString(u.RawQuery)
+	}
+	if u.Fragment != "" {
+		b.WriteByte('#')
+		b.WriteString(u.EscapedFragment())
+	}
+	return b.String()
+}
+
 // extractItemDomainKey 提取站点的完整域名作为导入去重键：
 //   - https://www.google.com、https://www.google.com/、https://www.google.com/adasdasfdsadf -> "www.google.com"
 //   - http://WWW.GOOGLE.COM:80/foo、https://www.google.com:443/bar -> "www.google.com"
@@ -570,7 +635,38 @@ func extractItemDomainKey(rawURL string) string {
 	return net.JoinHostPort(host, port)
 }
 
-func savePreparedGroupsInTx(tx *gorm.DB, userID uint, mode string, prepared []preparedImportGroup) (importSaveStats, error) {
+func estimateItemInsertBytes(item *models.ItemIcon) int {
+	return len(item.IconJson) + len(item.Title) + len(item.Url) + len(item.UrlTitle) +
+		len(item.LanUrl) + len(item.ExtraLinksJson) + len(item.Description) + len(item.Note) + 256
+}
+
+// insertItemsInSafeBatches 在当前事务内按条数与估算字节双上限分批写入，
+// 避免批量含内联 base64 图标时触发 MySQL max_allowed_packet，同时避免在外层事务内产生冗余嵌套 SAVEPOINT。
+func insertItemsInSafeBatches(tx *gorm.DB, items []models.ItemIcon) error {
+	if len(items) == 0 {
+		return nil
+	}
+	for start := 0; start < len(items); {
+		end := start
+		batchBytes := 0
+		for end < len(items) && (end-start) < importItemBatchMaxCount {
+			est := estimateItemInsertBytes(&items[end])
+			if end > start && batchBytes+est > importItemBatchMaxBytes {
+				break
+			}
+			batchBytes += est
+			end++
+		}
+		batch := items[start:end]
+		if err := tx.Create(&batch).Error; err != nil {
+			return err
+		}
+		start = end
+	}
+	return nil
+}
+
+func savePreparedGroupsInTx(tx *gorm.DB, userID uint, mode string, dedupMode string, prepared []preparedImportGroup) (importSaveStats, error) {
 	var stats importSaveStats
 	if mode == "overwrite" {
 		if err := tx.Delete(&models.ItemIcon{}, "user_id = ?", userID).Error; err != nil {
@@ -591,7 +687,7 @@ func savePreparedGroupsInTx(tx *gorm.DB, userID uint, mode string, prepared []pr
 			for j := range prepared[i].items {
 				prepared[i].items[j].ItemIconGroupId = gid
 			}
-			if err := tx.CreateInBatches(&prepared[i].items, 100).Error; err != nil {
+			if err := insertItemsInSafeBatches(tx, prepared[i].items); err != nil {
 				return stats, err
 			}
 			stats.Items += len(prepared[i].items)
@@ -600,9 +696,51 @@ func savePreparedGroupsInTx(tx *gorm.DB, userID uint, mode string, prepared []pr
 	}
 
 	// 追加模式：
-	// 1) 加载用户已有全部条目的完整域名集合，用于跳过已存在站点（同批导入也按完整域名去重）
+	// 1) 网站导航（website）与网页收藏（webpage）分类严格隔离去重：
+	//    - dedupMode 为 "domain" 或 "url" 时按显式指定策略去重
+	//    - 未指定 dedupMode 时：网站导航默认按完整域名去重，网页收藏默认按规范化完整链接去重
 	// 2) 复用同分类同名已有分组，避免重复导入产生同名重复分组；全部条目被跳过的分组不建空组
-	seenDomains := make(map[string]struct{})
+	type existingGroupEntry struct {
+		id          uint
+		maxItemSort int
+	}
+	existingGroups := []models.ItemIconGroup{}
+	if err := tx.Order("sort ASC, id ASC").Where("user_id = ?", userID).Find(&existingGroups).Error; err != nil {
+		return stats, err
+	}
+
+	groupTypeByID := make(map[uint]string, len(existingGroups))
+	maxSortByType := map[string]int{
+		"website": 0,
+		"webpage": 0,
+	}
+	existingGroupByKey := make(map[string]*existingGroupEntry, len(existingGroups))
+	for _, g := range existingGroups {
+		gt := strings.TrimSpace(g.GroupType)
+		if gt != "webpage" {
+			gt = "website"
+		}
+		groupTypeByID[g.ID] = gt
+		if g.Sort > maxSortByType[gt] {
+			maxSortByType[gt] = g.Sort
+		}
+		gKey := gt + "\x00" + strings.ToLower(strings.TrimSpace(g.Title))
+		if _, exists := existingGroupByKey[gKey]; !exists {
+			existingGroupByKey[gKey] = &existingGroupEntry{
+				id:          g.ID,
+				maxItemSort: 0,
+			}
+		}
+	}
+
+	seenDomainsByType := map[string]map[string]struct{}{
+		"website": make(map[string]struct{}),
+		"webpage": make(map[string]struct{}),
+	}
+	seenURLsByType := map[string]map[string]struct{}{
+		"website": make(map[string]struct{}),
+		"webpage": make(map[string]struct{}),
+	}
 	var existingItemURLs []struct {
 		Url             string
 		ItemIconGroupId int
@@ -616,46 +754,23 @@ func savePreparedGroupsInTx(tx *gorm.DB, userID uint, mode string, prepared []pr
 	}
 	maxItemSortByGroupID := make(map[uint]int)
 	for _, row := range existingItemURLs {
-		if dk := extractItemDomainKey(row.Url); dk != "" {
-			seenDomains[dk] = struct{}{}
-		}
 		if row.ItemIconGroupId > 0 {
 			gid := uint(row.ItemIconGroupId)
 			if row.Sort > maxItemSortByGroupID[gid] {
 				maxItemSortByGroupID[gid] = row.Sort
 			}
-		}
-	}
-
-	type existingGroupEntry struct {
-		id          uint
-		maxItemSort int
-	}
-	existingGroups := []models.ItemIconGroup{}
-	if err := tx.Order("sort ASC, id ASC").Where("user_id = ?", userID).Find(&existingGroups).Error; err != nil {
-		return stats, err
-	}
-
-	maxSortByType := map[string]int{
-		"website": 0,
-		"webpage": 0,
-	}
-	existingGroupByKey := make(map[string]*existingGroupEntry, len(existingGroups))
-	for _, g := range existingGroups {
-		gt := strings.TrimSpace(g.GroupType)
-		if gt != "webpage" {
-			gt = "website"
-		}
-		if g.Sort > maxSortByType[gt] {
-			maxSortByType[gt] = g.Sort
-		}
-		gKey := gt + "\x00" + strings.ToLower(strings.TrimSpace(g.Title))
-		if _, exists := existingGroupByKey[gKey]; !exists {
-			existingGroupByKey[gKey] = &existingGroupEntry{
-				id:          g.ID,
-				maxItemSort: maxItemSortByGroupID[g.ID],
+			if gt, ok := groupTypeByID[gid]; ok {
+				if dk := extractItemDomainKey(row.Url); dk != "" {
+					seenDomainsByType[gt][dk] = struct{}{}
+				}
+				if uk := extractItemExactURLKey(row.Url); uk != "" {
+					seenURLsByType[gt][uk] = struct{}{}
+				}
 			}
 		}
+	}
+	for _, entry := range existingGroupByKey {
+		entry.maxItemSort = maxItemSortByGroupID[entry.id]
 	}
 
 	offsetByType := map[string]int{
@@ -669,21 +784,47 @@ func savePreparedGroupsInTx(tx *gorm.DB, userID uint, mode string, prepared []pr
 		if gt != "webpage" {
 			gt = "website"
 		}
+		effectiveDedup := dedupMode
+		if effectiveDedup == "" {
+			if gt == "webpage" {
+				effectiveDedup = "url"
+			} else {
+				effectiveDedup = "domain"
+			}
+		}
+		seenDomains := seenDomainsByType[gt]
+		seenURLs := seenURLsByType[gt]
+
 		origItems := prepared[i].items
 		kept := make([]models.ItemIcon, 0, len(origItems))
 		for j := range origItems {
 			dk := extractItemDomainKey(origItems[j].Url)
-			if dk != "" {
-				if _, dup := seenDomains[dk]; dup {
-					stats.SkippedItems++
-					continue
+			uk := extractItemExactURLKey(origItems[j].Url)
+			if effectiveDedup == "url" {
+				if uk != "" {
+					if _, dup := seenURLs[uk]; dup {
+						stats.SkippedItems++
+						continue
+					}
 				}
+			} else {
+				if dk != "" {
+					if _, dup := seenDomains[dk]; dup {
+						stats.SkippedItems++
+						continue
+					}
+				}
+			}
+			if dk != "" {
 				seenDomains[dk] = struct{}{}
+			}
+			if uk != "" {
+				seenURLs[uk] = struct{}{}
 			}
 			kept = append(kept, origItems[j])
 		}
 
-		// 原分组含项目但全部因完整域名重复被跳过时，不创建空分组
+		// 原分组含项目但全部因重复被跳过时，不创建空分组
 		if len(origItems) > 0 && len(kept) == 0 {
 			continue
 		}
@@ -699,7 +840,7 @@ func savePreparedGroupsInTx(tx *gorm.DB, userID uint, mode string, prepared []pr
 				kept[j].ItemIconGroupId = gid
 				kept[j].Sort = existing.maxItemSort
 			}
-			if err := tx.CreateInBatches(&kept, 100).Error; err != nil {
+			if err := insertItemsInSafeBatches(tx, kept); err != nil {
 				return stats, err
 			}
 			stats.Items += len(kept)
@@ -728,7 +869,7 @@ func savePreparedGroupsInTx(tx *gorm.DB, userID uint, mode string, prepared []pr
 			kept[j].ItemIconGroupId = gid
 			kept[j].Sort = entry.maxItemSort
 		}
-		if err := tx.CreateInBatches(&kept, 100).Error; err != nil {
+		if err := insertItemsInSafeBatches(tx, kept); err != nil {
 			return stats, err
 		}
 		stats.Items += len(kept)
@@ -737,12 +878,17 @@ func savePreparedGroupsInTx(tx *gorm.DB, userID uint, mode string, prepared []pr
 	return stats, nil
 }
 
-// ImportAppend 在单一事务内原子执行追加导入：先全量校验所有分组与条目合法性，再按完整域名跳过已有站点，并将新项目按原分组顺序追加写入。
+// ImportAppend 在单一事务内原子执行追加导入：先全量校验所有分组与条目合法性，再按分类隔离执行去重（支持显式 dedupMode=domain|url，默认网站导航按域名、网页收藏按链接），并将新项目按原分组顺序追加写入。
 func (a *ItemIcon) ImportAppend(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32*1024*1024)
 	userInfo, _ := base.GetCurrentUserInfo(c)
 	req := importOverwriteReq{}
 	if err := c.ShouldBindBodyWith(&req, binding.JSON); err != nil {
+		apiReturn.ErrorParamFomat(c, err.Error())
+		return
+	}
+	dedupMode, err := normalizeImportDedupMode(req.DedupMode)
+	if err != nil {
 		apiReturn.ErrorParamFomat(c, err.Error())
 		return
 	}
@@ -758,7 +904,7 @@ func (a *ItemIcon) ImportAppend(c *gin.Context) {
 	var stats importSaveStats
 	if txErr := global.Db.Transaction(func(tx *gorm.DB) error {
 		var saveErr error
-		stats, saveErr = savePreparedGroupsInTx(tx, userInfo.ID, "append", prepared)
+		stats, saveErr = savePreparedGroupsInTx(tx, userInfo.ID, "append", dedupMode, prepared)
 		return saveErr
 	}); txErr != nil {
 		apiReturn.ErrorDatabase(c, txErr.Error())
@@ -1159,6 +1305,11 @@ func (a *ItemIcon) ImportBackupZip(c *gin.Context) {
 	if mode != "overwrite" {
 		mode = "append"
 	}
+	dedupMode, err := normalizeImportDedupMode(c.PostForm("dedupMode"))
+	if err != nil {
+		apiReturn.ErrorParamFomat(c, err.Error())
+		return
+	}
 	importIconsFlag := parseBoolFormValue(c.PostForm("importIcons"), true)
 	importStyleFlag := parseBoolFormValue(c.PostForm("importStyle"), true)
 	if !importIconsFlag && !importStyleFlag {
@@ -1502,7 +1653,7 @@ func (a *ItemIcon) ImportBackupZip(c *gin.Context) {
 		}
 		if len(preparedGroups) > 0 {
 			var saveErr error
-			saveStats, saveErr = savePreparedGroupsInTx(tx, userInfo.ID, mode, preparedGroups)
+			saveStats, saveErr = savePreparedGroupsInTx(tx, userInfo.ID, mode, dedupMode, preparedGroups)
 			if saveErr != nil {
 				return saveErr
 			}

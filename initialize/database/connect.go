@@ -174,9 +174,14 @@ func GetLogger() logger.Interface {
 // 创建数据库
 func CreateDatabase(driver string, db *gorm.DB) error {
 
-	// mysql特殊处理
+	// mysql特殊处理：建表显式指定 utf8mb4，避免书签标题/分组名含 Emoji 等 4 字节字符时写入报错
 	if driver == MYSQL {
-		db = db.Set("gorm:table_options", "ENGINE=InnoDB")
+		db = db.Set("gorm:table_options", "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci")
+	}
+
+	// 清理历史软删除残留的 user 记录，避免与 user.username 唯一索引冲突导致无法重建同名账号
+	if db.Migrator().HasTable(&models.User{}) {
+		_ = db.Unscoped().Where("deleted_at IS NOT NULL").Delete(&models.User{}).Error
 	}
 
 	// 在为 UserConfig.user_id 建唯一索引前，安全清理历史可能残留的重复 user_id 行（保留最新一条）
@@ -200,8 +205,52 @@ func CreateDatabase(driver string, db *gorm.DB) error {
 		&models.ModuleConfig{},
 		&models.Notice{},
 	)
+	if err != nil {
+		return err
+	}
 
-	return err
+	if driver == MYSQL {
+		ensureMySQLTablesUTF8MB4(db, []string{
+			"user",
+			"system_setting",
+			"item_icon",
+			"user_config",
+			"file",
+			"item_icon_group",
+			"module_config",
+			"notice",
+		})
+	}
+
+	return nil
+}
+
+// ensureMySQLTablesUTF8MB4 为存量 MySQL 非 utf8mb4 数据表平滑升级字符集，
+// 避免导入含 Emoji 等 4 字节 UTF-8 字符的书签标题或目录名时触发 Error 1366。
+func ensureMySQLTablesUTF8MB4(db *gorm.DB, tableNames []string) {
+	if db == nil || len(tableNames) == 0 {
+		return
+	}
+	for _, tbl := range tableNames {
+		var collation string
+		if err := db.Raw(
+			`SELECT TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`,
+			tbl,
+		).Scan(&collation).Error; err != nil {
+			log.Printf("mysql check collation for table %s warning: %v", tbl, err)
+			continue
+		}
+		collation = strings.TrimSpace(strings.ToLower(collation))
+		if collation == "" || strings.HasPrefix(collation, "utf8mb4") {
+			continue
+		}
+		alterSQL := "ALTER TABLE `" + tbl + "` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+		if alterErr := db.Exec(alterSQL).Error; alterErr != nil {
+			log.Printf("mysql convert table %s to utf8mb4 warning: %v", tbl, alterErr)
+		} else {
+			log.Printf("mysql converted table %s (was %s) to utf8mb4", tbl, collation)
+		}
+	}
 }
 
 // 初始化一个用户,一个用户都没有的时候创建一个

@@ -17,7 +17,8 @@
    - `browser-extension/store-assets/screenshot-1-quick-add-1280x800.png`（1280×800，快捷添加界面）
    - `browser-extension/store-assets/screenshot-2-sync-bookmarks-1280x800.png`（1280×800，同步收藏夹界面）
    - `browser-extension/store-assets/promo-small-440x280.png`（440×280，小尺寸宣传图块）
-   - 商店图标：`browser-extension/public/icons/icon-128.png`（128×128）
+   - Chrome 商店图标：`browser-extension/public/icons/icon-128.png`（128×128）
+   - Edge 商店图标：`browser-extension/store-assets/logo-300x300.png`（300×300）
 
 ---
 
@@ -123,7 +124,7 @@
 ```text
 X-Panel is a self-hosted web navigation & bookmark dashboard. Because each user hosts their own instance, you can spin up a local test instance in 10 seconds with Docker:
 
-  docker run -d --name x-panel-test -p 3005:3005 ghcr.io/kermit6060-png/x-panel:dev
+  docker run -d --name x-panel-test -p 3005:3005 ghcr.io/kermit6060-png/x-panel:latest
 
 Default test credentials for a fresh container:
   URL: http://localhost:3005
@@ -141,11 +142,33 @@ Full source code: https://github.com/kermit6060-png/X-Panel/tree/main/browser-ex
 
 ---
 
-## 三、同步免费上架 Microsoft Edge Add-ons 商店
+## 三、同步免费上架 Microsoft Edge Add-ons 商店（支持全自动发版）
 
-1. 打开 https://partner.microsoft.com/dashboard/microsoftedge/public/login （免费注册，无 $5 注册费）。
-2. 新建扩展 → 上传**同一份** `x-panel-extension-v1.0.0.zip`。
-3. 商店简介、权限说明、隐私政策 URL（`https://github.com/kermit6060-png/X-Panel/blob/main/browser-extension/PRIVACY.md`）与 `store-assets/` 宣传图完全复用上述内容即可提交，一般 1–3 个工作日过审。
+### 1. 首次手动提审（约 5 分钟，完全免费）
+
+1. 打开 https://partner.microsoft.com/dashboard/microsoftedge/public/login （免费注册，无 $5 注册费，国内直连无需代理）。
+2. 进入 **Overview → Create new extension** → 上传最新版 `browser-extension/x-panel-extension-v<版本>.zip`（与 Chrome 商店**同一份 ZIP**）。
+3. 填写商店资料：
+   - **Category**：`Productivity`
+   - **Privacy policy URL**：`https://github.com/kermit6060-png/X-Panel/blob/main/browser-extension/PRIVACY.md`
+   - **Website / Support URL**：`https://github.com/kermit6060-png/X-Panel`
+   - **Extension logo**：上传 `browser-extension/store-assets/logo-300x300.png`（300×300 PNG）
+   - **Screenshots & Promo tile**：复用 `browser-extension/store-assets/` 下的 `1280×800` 截图与 `440×280` 小图块
+   - **Store listings 文案 & Notes for certification**：直接复用上文英文/简体中文简介与 Docker 测试指引，点击 **Publish** 提交审核（通常 1–3 个工作日过审）。
+
+### 2. 配置 Edge Add-ons 全自动发版（Publish API v1.1）
+
+仓库已内置自动发布脚本（`browser-extension/scripts/publish-edge.mjs`）并接入 `.github/workflows/extension-release.yml`：
+
+1. 在 Partner Center 复制扩展的 **Product ID**（位于扩展的 **Extension overview** 页）。
+2. 在左侧菜单进入 **Publish API** → 启用 **v1.1** → 生成并复制 **Client ID** 与 **API Key**（注意：v1.1 API Key 有效期为 **72 天**，到期前在后台重新生成并更新 Secret 即可）。
+3. 写入 GitHub Secrets（一次性）：
+   ```bash
+   gh secret set EDGE_PRODUCT_ID -b "<你的 Product ID>"
+   gh secret set EDGE_CLIENT_ID  -b "<你的 Client ID>"
+   gh secret set EDGE_API_KEY    -b "<你的 API Key>"
+   ```
+4. 配置完成后，每次推送 `ext-v*` 标签将自动同步完成 **GitHub Release + Chrome Web Store + Microsoft Edge Add-ons** 三端构建、上传与提审。
 
 ---
 
