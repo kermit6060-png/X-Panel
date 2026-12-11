@@ -178,23 +178,6 @@
 
 专为自托管 X-Panel 打造的开源 **Manifest V3** 配套浏览器扩展，零统计、零中转服务器，浏览器与你的自建面板直连通信。
 
-<table>
-  <tr>
-    <td width="33.3%" align="center">
-      <img src="./doc/images/extension/ext-quick-add-zh.png" width="100%" alt="X-Panel 浏览器插件快捷添加（浅色）" /><br />
-      <sub>一键快捷收藏（网站导航 / 网页收藏 + 图标自动提取）</sub>
-    </td>
-    <td width="33.3%" align="center">
-      <img src="./doc/images/extension/ext-duplicate-dark-zh.png" width="100%" alt="X-Panel 浏览器插件重复检测（深色）" /><br />
-      <sub>实时去重提醒（深色同步 + 右上角定位所在分组）</sub>
-    </td>
-    <td width="33.3%" align="center">
-      <img src="./doc/images/extension/ext-sync-bookmarks-zh.png" width="100%" alt="X-Panel 浏览器插件同步收藏夹" /><br />
-      <sub>分目录同步收藏夹（子目录合并 + 自动跳过已存在）</sub>
-    </td>
-  </tr>
-</table>
-
 ### 核心能力
 
 - **零配置无感配对 & 外观同步**：在浏览器打开并登录你的 X-Panel 页面即可自动安全配对，无需手动填地址或账号密码；支持多面板一键扫描切换，并实时同步面板的浅色/深色主题、界面语言与全局圆角。
