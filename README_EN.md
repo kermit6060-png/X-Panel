@@ -171,23 +171,6 @@
 
 An open-source **Manifest V3** companion extension built for self-hosted X-Panel instances — zero telemetry, zero relay servers, communicating directly between your browser and your own server.
 
-<table>
-  <tr>
-    <td width="33.3%" align="center">
-      <img src="./doc/images/extension/ext-quick-add-en.png" width="100%" alt="X-Panel Extension Quick Add (Light)" /><br />
-      <sub>Quick Add (Website Nav / Webpages + Auto Favicon)</sub>
-    </td>
-    <td width="33.3%" align="center">
-      <img src="./doc/images/extension/ext-duplicate-dark-en.png" width="100%" alt="X-Panel Extension Duplicate Check (Dark)" /><br />
-      <sub>Smart Deduplication (Dark Sync + Inline Group Hint)</sub>
-    </td>
-    <td width="33.3%" align="center">
-      <img src="./doc/images/extension/ext-sync-bookmarks-en.png" width="100%" alt="X-Panel Extension Sync Bookmarks" /><br />
-      <sub>Sync Bookmarks (Auto-Merged Folders & Skip Existing)</sub>
-    </td>
-  </tr>
-</table>
-
 ### Key Capabilities
 
 - **Zero-Config Auto Pairing & Live Appearance Sync**: Simply open and sign in to your X-Panel tab to pair automatically (no manual server URL or credentials needed); also supports scanning/switching multiple instances and automatically mirrors your panel's light/dark theme, language, and global corner radius.
