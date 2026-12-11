@@ -1,10 +1,10 @@
 (function () {
-  if (typeof window === 'undefined' || window.__ANGE_PANEL_EXT_BRIDGE__) {
+  if (typeof window === 'undefined' || window.__X_PANEL_EXT_BRIDGE__) {
     return
   }
-  window.__ANGE_PANEL_EXT_BRIDGE__ = true
+  window.__X_PANEL_EXT_BRIDGE__ = true
 
-  var CHANNEL = 'ange-panel-extension-bridge'
+  var CHANNEL = 'x-panel-extension-bridge'
   var VERSION = 1
   var AUTH_KEY = 'AUTH_TOKEN'
   var APP_SETTING_KEY = 'appSetting'
@@ -361,7 +361,7 @@
     }
     lastSettingsSig = sig
     postToExtension({
-      type: 'ANGE_PANEL_SETTINGS',
+      type: 'X_PANEL_SETTINGS',
       theme: app.theme,
       language: app.language,
       globalRadiusEnabled: radius.globalRadiusEnabled,
@@ -379,7 +379,7 @@
         lastToken = session.token
         lastSettingsSig = buildSettingsSig(app, radius)
         postToExtension({
-          type: 'ANGE_PANEL_SESSION',
+          type: 'X_PANEL_SESSION',
           token: session.token,
           username: session.username,
           language: app.language,
@@ -393,7 +393,7 @@
     }
     if (lastToken !== null) {
       lastToken = null
-      postToExtension({ type: 'ANGE_PANEL_LOGOUT' })
+      postToExtension({ type: 'X_PANEL_LOGOUT' })
     }
   }
 
@@ -453,12 +453,12 @@
     if (!msg || typeof msg !== 'object' || msg.channel !== CHANNEL) {
       return
     }
-    if (msg.type === 'ANGE_EXT_PROBE') {
+    if (msg.type === 'X_EXT_PROBE') {
       syncSession(true)
       syncSettings(true)
       return
     }
-    if (msg.type === 'ANGE_EXT_CONNECTED') {
+    if (msg.type === 'X_EXT_CONNECTED') {
       var pairKey = window.location.origin + '|' + (lastToken || '')
       if ((msg.isNewConnection || msg.switched) && toastedPairKey !== pairKey) {
         toastedPairKey = pairKey
@@ -472,9 +472,9 @@
       }
       return
     }
-    if (msg.type === 'ANGE_EXT_DATA_UPDATED') {
+    if (msg.type === 'X_EXT_DATA_UPDATED') {
       try {
-        window.dispatchEvent(new CustomEvent('ange-panel:extension-sync', { detail: msg }))
+        window.dispatchEvent(new CustomEvent('x-panel:extension-sync', { detail: msg }))
       }
       catch (_) {}
       var isLoginPage = (window.location.hash || '').indexOf('/login') !== -1

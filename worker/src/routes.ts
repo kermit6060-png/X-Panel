@@ -399,9 +399,9 @@ export function registerRoutes(app: AppHono) {
     return ok(c, {
       tagName: '',
       version: '',
-      assetName: 'ange-panel-extension.zip',
+      assetName: 'x-panel-extension.zip',
       assetSize: 0,
-      downloadUrl: 'https://github.com/kermit6060-png/X-Panel/releases/latest/download/ange-panel-extension.zip',
+      downloadUrl: 'https://github.com/kermit6060-png/X-Panel/releases/latest/download/x-panel-extension.zip',
       releaseUrl: 'https://github.com/kermit6060-png/X-Panel/releases',
       publishedAt: '',
       source: 'fallback',
