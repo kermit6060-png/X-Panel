@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { computeGlobalRadiusTokens } from '@/shared/radius'
 
-describe('computeGlobalRadiusTokens (AnGe-Panel 主站同构校验)', () => {
+describe('computeGlobalRadiusTokens (X-Panel 主站同构校验)', () => {
   it('enabled=false 时全部退化为 0px 直角', () => {
     expect(computeGlobalRadiusTokens(false, 16)).toEqual({
       base: 0,

@@ -12,7 +12,7 @@
    pnpm pack:zip
    ```
 2. 生成的商店上传包路径：
-   - `browser-extension/ange-panel-extension-v1.0.0.zip`（与仓库 `public/ange-panel-extension.zip` 内容一致）
+   - `browser-extension/x-panel-extension-v1.0.0.zip`（与仓库 `public/x-panel-extension.zip` 内容一致）
 3. 商店规范宣传图（无透明通道 24-bit RGB PNG）：
    - `browser-extension/store-assets/screenshot-1-quick-add-1280x800.png`（1280×800，快捷添加界面）
    - `browser-extension/store-assets/screenshot-2-sync-bookmarks-1280x800.png`（1280×800，同步收藏夹界面）
@@ -29,44 +29,44 @@
 ### 1. Store listing（商店详情）
 
 - **Language**：默认选 `English (United States)`，建议再添加 `Chinese (Simplified)` 与 `Chinese (Traditional)`
-- **Title**：`AnGe-Panel`
+- **Title**：`X-Panel`
 - **Summary（英文，116/132 字符）**：
   ```text
-  Quickly save active pages to your self-hosted AnGe-Panel navigation or bookmarks, and sync browser bookmark folders.
+  Quickly save active pages to your self-hosted X-Panel navigation or bookmarks, and sync browser bookmark folders.
   ```
 - **Summary（简体中文，45/132 字符）**：
   ```text
-  一键收藏当前网页到自托管 AnGe-Panel 网站导航或网页收藏，并支持按目录同步浏览器书签。
+  一键收藏当前网页到自托管 X-Panel 网站导航或网页收藏，并支持按目录同步浏览器书签。
   ```
 - **Description（英文，直接粘贴）**：
   ```text
-  AnGe-Panel is the official companion extension for self-hosted AnGe-Panel navigation & bookmark dashboards.
+  X-Panel is the official companion extension for self-hosted X-Panel navigation & bookmark dashboards.
 
   Key Features:
-  • Zero-Config Auto Pairing: Simply open and sign in to your self-hosted AnGe-Panel instance to connect automatically—or configure any custom URL / LAN IP manually in Settings.
-  • Live Theme & Language Sync: Automatically mirrors your connected AnGe-Panel theme (Light / Dark / System), language, and corner radius.
+  • Zero-Config Auto Pairing: Simply open and sign in to your self-hosted X-Panel instance to connect automatically—or configure any custom URL / LAN IP manually in Settings.
+  • Live Theme & Language Sync: Automatically mirrors your connected X-Panel theme (Light / Dark / System), language, and corner radius.
   • Quick Save Active Page (Alt+S or Right-Click): Save the current page to Website Navigation (auto-trimmed root domain) or Webpages (full URL), with automatic site icon detection, title quick-fill (Title / Subdomain / Domain), and instant duplicate detection.
   • Folder-by-Folder Bookmark Sync: Browse your Bookmark Bar, Other Bookmarks, or Mobile Bookmarks, merge nested subfolders into top-level groups, select/invert/filter items, skip existing domains automatically, and sync in one click.
-  • Privacy First & 100% Open Source: Zero analytics, zero telemetry, zero third-party servers. All requests go directly between your browser and your own self-hosted AnGe-Panel server.
+  • Privacy First & 100% Open Source: Zero analytics, zero telemetry, zero third-party servers. All requests go directly between your browser and your own self-hosted X-Panel server.
 
-  Self-hosted server project: https://github.com/liandu2024/AnGe-Panel
+  Self-hosted server project: https://github.com/kermit6060-png/X-Panel
   ```
 - **Description（简体中文，直接粘贴）**：
   ```text
-  AnGe-Panel 官方配套浏览器扩展，专为自托管 AnGe-Panel 导航与网页收藏面板打造。
+  X-Panel 官方配套浏览器扩展，专为自托管 X-Panel 导航与网页收藏面板打造。
 
   核心功能：
-  • 零配置自动配对：打开并登录您自己部署的 AnGe-Panel 页面即可无感自动连接，也支持在设置中一键扫描切换多个面板或手动填写地址与账号密码。
-  • 外观实时同步：自动与已连接的 AnGe-Panel 站点保持一致的浅色/深色主题、界面语言与全局圆角风格。
+  • 零配置自动配对：打开并登录您自己部署的 X-Panel 页面即可无感自动连接，也支持在设置中一键扫描切换多个面板或手动填写地址与账号密码。
+  • 外观实时同步：自动与已连接的 X-Panel 站点保持一致的浅色/深色主题、界面语言与全局圆角风格。
   • 快捷收藏当前网页（支持 Alt+S 与右键菜单）：一键保存到「网站导航」（自动精简根域名）或「网页收藏」（保留完整 URL），自动获取站点图标，支持「提取标题 / 域名前缀 / 域名」快捷填充，并实时检测重复链接。
   • 浏览器收藏夹按目录同步：支持书签栏 / 其他书签 / 移动设备切换，多级子目录合并为一级分组，单行带图标预览并支持全选/反选/取消及自动跳过已存在站点。
-  • 纯净开源、隐私优先：零统计、零追踪、无任何开发者中转服务器，所有数据仅在您的浏览器与自建 AnGe-Panel 实例之间直连。
+  • 纯净开源、隐私优先：零统计、零追踪、无任何开发者中转服务器，所有数据仅在您的浏览器与自建 X-Panel 实例之间直连。
 
-  开源项目主页：https://github.com/liandu2024/AnGe-Panel
+  开源项目主页：https://github.com/kermit6060-png/X-Panel
   ```
 - **Category**：`Productivity`（生产工具）
-- **Official URL / Homepage URL**：`https://github.com/liandu2024/AnGe-Panel`
-- **Support URL**：`https://github.com/liandu2024/AnGe-Panel/issues`
+- **Official URL / Homepage URL**：`https://github.com/kermit6060-png/X-Panel`
+- **Support URL**：`https://github.com/kermit6060-png/X-Panel/issues`
 
 ---
 
@@ -74,7 +74,7 @@
 
 - **Single purpose description（单一用途声明，英文粘贴）**：
   ```text
-  Save the active web page and user-selected browser bookmark folders directly to the user's self-hosted AnGe-Panel dashboard.
+  Save the active web page and user-selected browser bookmark folders directly to the user's self-hosted X-Panel dashboard.
   ```
 
 - **Are you using remote code?**
@@ -83,11 +83,11 @@
 - **Permissions justifications（逐项权限说明，英文粘贴）**：
   - **`tabs`**:
     ```text
-    Used to read the active tab's URL and title when the user clicks the extension popup or context menu to save a page, and to detect open tabs of the user's self-hosted AnGe-Panel instance for one-click pairing and real-time UI refresh after saving.
+    Used to read the active tab's URL and title when the user clicks the extension popup or context menu to save a page, and to detect open tabs of the user's self-hosted X-Panel instance for one-click pairing and real-time UI refresh after saving.
     ```
   - **`bookmarks`**:
     ```text
-    Used exclusively when the user opens the "Sync Bookmarks" view to list their browser bookmark folders so they can selectively import chosen bookmarks into their self-hosted AnGe-Panel instance.
+    Used exclusively when the user opens the "Sync Bookmarks" view to list their browser bookmark folders so they can selectively import chosen bookmarks into their self-hosted X-Panel instance.
     ```
   - **`favicon`**:
     ```text
@@ -95,15 +95,15 @@
     ```
   - **`storage`**:
     ```text
-    Used to persist the connected self-hosted AnGe-Panel URL, session authentication token, cached group list, and synced UI appearance preferences (theme, language, corner radius) locally in chrome.storage.local.
+    Used to persist the connected self-hosted X-Panel URL, session authentication token, cached group list, and synced UI appearance preferences (theme, language, corner radius) locally in chrome.storage.local.
     ```
   - **`contextMenus`**:
     ```text
-    Used to add right-click context menu shortcuts allowing users to quickly save the current page or a right-clicked link to their self-hosted AnGe-Panel navigation or bookmarks.
+    Used to add right-click context menu shortcuts allowing users to quickly save the current page or a right-clicked link to their self-hosted X-Panel navigation or bookmarks.
     ```
   - **`Host permissions` (`http://*/*`, `https://*/*`)**:
     ```text
-    AnGe-Panel is an open-source self-hosted dashboard deployed by users on arbitrary custom domains, LAN IP addresses (e.g., http://192.168.x.x:3005), and custom ports. Broad host permissions are required so the extension can communicate directly with the user's self-hosted AnGe-Panel API without CORS failures and detect when the user opens their own AnGe-Panel tab for zero-config pairing. On non-AnGe-Panel websites, the lightweight content script exits immediately without reading or modifying page content.
+    X-Panel is an open-source self-hosted dashboard deployed by users on arbitrary custom domains, LAN IP addresses (e.g., http://192.168.x.x:3005), and custom ports. Broad host permissions are required so the extension can communicate directly with the user's self-hosted X-Panel API without CORS failures and detect when the user opens their own X-Panel tab for zero-config pairing. On non-X-Panel websites, the lightweight content script exits immediately without reading or modifying page content.
     ```
 
 - **Data usage（数据收集声明）**：
@@ -112,7 +112,7 @@
 
 - **Privacy policy URL（隐私政策地址）**：
   ```text
-  https://github.com/liandu2024/AnGe-Panel/blob/main/browser-extension/PRIVACY.md
+  https://github.com/kermit6060-png/X-Panel/blob/main/browser-extension/PRIVACY.md
   ```
 
 ---
@@ -122,9 +122,9 @@
 在后台提交审核时的 **Testing instructions / Notes to reviewer** 区域粘贴：
 
 ```text
-AnGe-Panel is a self-hosted web navigation & bookmark dashboard. Because each user hosts their own instance, you can spin up a local test instance in 10 seconds with Docker:
+X-Panel is a self-hosted web navigation & bookmark dashboard. Because each user hosts their own instance, you can spin up a local test instance in 10 seconds with Docker:
 
-  docker run -d --name ange-panel-test -p 3005:3005 ghcr.io/liandu2024/ange-panel:latest
+  docker run -d --name x-panel-test -p 3005:3005 ghcr.io/kermit6060-png/x-panel:latest
 
 Default test credentials for a fresh container:
   URL: http://localhost:3005
@@ -133,11 +133,11 @@ Default test credentials for a fresh container:
 
 How to verify the extension:
 1. Open http://localhost:3005 in Chrome and sign in with admin / admin.
-2. Click the AnGe-Panel extension icon — it automatically detects the signed-in tab and pairs (or click the Settings gear icon in the popup to connect manually).
+2. Click the X-Panel extension icon — it automatically detects the signed-in tab and pairs (or click the Settings gear icon in the popup to connect manually).
 3. Navigate to any website (e.g. https://example.com), click the extension icon (or press Alt+S / right-click), and click "Add to Website Nav" or "Add to Webpages" to verify quick saving and duplicate detection.
 4. Click the bookmark sync button in the popup header to preview browser bookmark folders and sync selected items to the panel.
 
-Full source code: https://github.com/liandu2024/AnGe-Panel/tree/main/browser-extension
+Full source code: https://github.com/kermit6060-png/X-Panel/tree/main/browser-extension
 ```
 
 ---
@@ -147,11 +147,11 @@ Full source code: https://github.com/liandu2024/AnGe-Panel/tree/main/browser-ext
 ### 1. 首次手动提审（约 5 分钟，完全免费）
 
 1. 打开 https://partner.microsoft.com/dashboard/microsoftedge/public/login （免费注册，无 $5 注册费，国内直连无需代理）。
-2. 进入 **Overview → Create new extension** → 上传最新版 `browser-extension/ange-panel-extension-v<版本>.zip`（与 Chrome 商店**同一份 ZIP**）。
+2. 进入 **Overview → Create new extension** → 上传最新版 `browser-extension/x-panel-extension-v<版本>.zip`（与 Chrome 商店**同一份 ZIP**）。
 3. 填写商店资料：
    - **Category**：`Productivity`
-   - **Privacy policy URL**：`https://github.com/liandu2024/AnGe-Panel/blob/main/browser-extension/PRIVACY.md`
-   - **Website / Support URL**：`https://github.com/liandu2024/AnGe-Panel`
+   - **Privacy policy URL**：`https://github.com/kermit6060-png/X-Panel/blob/main/browser-extension/PRIVACY.md`
+   - **Website / Support URL**：`https://github.com/kermit6060-png/X-Panel`
    - **Extension logo**：上传 `browser-extension/store-assets/logo-300x300.png`（300×300 PNG）
    - **Screenshots & Promo tile**：复用 `browser-extension/store-assets/` 下的 `1280×800` 截图与 `440×280` 小图块
    - **Store listings 文案 & Notes for certification**：直接复用上文英文/简体中文简介与 Docker 测试指引，点击 **Publish** 提交审核（通常 1–3 个工作日过审）。

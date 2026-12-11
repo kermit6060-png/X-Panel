@@ -3598,6 +3598,13 @@ watch(
   },
 )
 
+// 站点标题跟随面板 logoText：配置从云端加载完成（或改名保存）后，
+// 浏览器标签页标题同步为 logoText；未配置时回落到 X-Panel。
+// 之前 setTitle 固定写 X-Panel，页眉是 π-Panel、标签页却是 X-Panel，刷新必回退。
+watch(() => panelState.panelConfig.logoText, (next) => {
+  setTitle((next || '').trim() || 'X-Panel')
+}, { immediate: true })
+
 onMounted(() => {
   resetMobileViewportScale()
   updateIsMobile()

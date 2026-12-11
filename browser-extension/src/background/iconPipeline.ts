@@ -7,7 +7,7 @@ import {
   uploadSingleIconBlob,
 } from './apiClient'
 
-const SENTINEL_URL = 'https://invalid.ange-panel-sentinel.test/'
+const SENTINEL_URL = 'https://invalid.x-panel-sentinel.test/'
 let cachedSentinelHash: string | null = null
 
 async function sha256Hex(buffer: ArrayBuffer): Promise<string> {
@@ -126,7 +126,7 @@ async function getSentinelFaviconHash(): Promise<string> {
  * 单条快捷添加三级图标落盘管线：
  * 1) 优先从浏览器侧拉取 tab.favIconUrl（或本地 _favicon）压缩为 PNG 上传至面板 /uploads/（兼容内网与需登录站点）
  * 2) 失败则调用后端 /api/panel/itemIcon/getSiteFavicon 兜底抓取落盘
- * 3) 均无法取得时，优雅降级为 AnGe-Panel 原生文字图标（itemType: 1）
+ * 3) 均无法取得时，优雅降级为 X-Panel 原生文字图标（itemType: 1）
  */
 export async function resolveSingleItemIcon(
   session: PanelSession,

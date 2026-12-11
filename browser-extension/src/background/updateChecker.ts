@@ -32,7 +32,7 @@ export async function getValidCachedUpdateInfo(): Promise<ExtensionUpdateInfo | 
   const cached = await getUpdateCache()
   if (!cached || normalizeVersion(cached.currentVersion) !== currentVersion)
     return null
-  // 清理旧版逻辑误缓存的非独立扩展标签（例如历史上主程序 v2.28 附带的 ange-panel-extension_2.28.zip）
+  // 清理旧版逻辑误缓存的非独立扩展标签（例如历史上主程序 v2.28 附带的 x-panel-extension_2.28.zip）
   if (!isDedicatedExtensionTag(cached.tagName))
     return null
   return {

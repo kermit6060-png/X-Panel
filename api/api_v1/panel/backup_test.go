@@ -436,7 +436,7 @@ func TestImportAppendSkipsExistingByFullDomain(t *testing.T) {
 		UserId:          u.ID,
 	})
 	db.Create(&models.ItemIcon{
-		Title:           "AnGe Panel",
+		Title:           "X Panel",
 		Url:             "http://192.168.3.21:3005/",
 		OpenMethod:      2,
 		Sort:            2,
@@ -553,7 +553,7 @@ func TestBackupZipImportSecurityRejections(t *testing.T) {
 	r := newTestRouterWithUser(u)
 	r.POST("/backup/import", iconAPI.ImportBackupZip)
 
-	validManifest := `{"version":2,"format":"ange-panel-backup","appName":"Sun-Panel-Config","icons":[{"title":"T","sort":1,"children":[]}]}`
+	validManifest := `{"version":2,"format":"x-panel-backup","appName":"Sun-Panel-Config","icons":[{"title":"T","sort":1,"children":[]}]}`
 
 	cases := []struct {
 		name  string
@@ -583,7 +583,7 @@ func TestBackupZipImportSecurityRejections(t *testing.T) {
 		{
 			name: "javascript url in backgroundImageSrc",
 			files: map[string][]byte{
-				"backup.json": []byte(`{"version":2,"format":"ange-panel-backup","appName":"Sun-Panel-Config","icons":[{"title":"T","sort":1,"children":[]}],"userConfig":{"panel":{"backgroundImageSrc":"javascript:alert(1)"}}}`),
+				"backup.json": []byte(`{"version":2,"format":"x-panel-backup","appName":"Sun-Panel-Config","icons":[{"title":"T","sort":1,"children":[]}],"userConfig":{"panel":{"backgroundImageSrc":"javascript:alert(1)"}}}`),
 			},
 		},
 	}

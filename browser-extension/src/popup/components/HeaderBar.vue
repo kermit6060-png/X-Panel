@@ -97,7 +97,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
         :title="session ? `${session.origin} (${session.username})` : t('brand')"
         @click="session ? toggleBrandMenu() : undefined"
       >
-        <!-- AnGe-Panel 官方矢量 Logo（对齐 public/favicon.svg，暗色左翼同步主站 #F3F6FA） -->
+        <!-- X-Panel 官方矢量 Logo（对齐 public/favicon.svg，暗色左翼同步主站 #F3F6FA） -->
         <span class="brand-logo" aria-hidden="true">
           <svg viewBox="0 0 512 512" fill="none">
             <defs>
@@ -189,7 +189,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
         <span>{{ t('syncBookmarksLink') }}</span>
       </button>
 
-      <!-- 连接设置按钮（主题与语言自动与连接的 AnGe-Panel 站点完全同步） -->
+      <!-- 连接设置按钮（主题与语言自动与连接的 X-Panel 站点完全同步） -->
       <button
         type="button"
         class="icon-btn settings-icon-btn"

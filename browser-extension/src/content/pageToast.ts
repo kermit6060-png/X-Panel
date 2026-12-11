@@ -1,7 +1,7 @@
 import type { PageToastAction, PageToastPayload, PageToastVariant, ThemeMode } from '@/shared/types'
 import { computeGlobalRadiusTokens } from '@/shared/radius'
 
-const TOAST_HOST_ID = 'ange-panel-page-toast-host'
+const TOAST_HOST_ID = 'x-panel-page-toast-host'
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
 const DEFAULT_DURATION_MS: Record<PageToastVariant, number> = {

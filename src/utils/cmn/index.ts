@@ -300,12 +300,14 @@ export function noticeCreate(info: Notice.NoticeInfo) {
 
 export const FIXED_APP_TITLE = 'X-Panel'
 
-export function setTitle(_title?: string) {
-  document.title = FIXED_APP_TITLE
+export function setTitle(title?: string) {
+  const next = (title || '').trim()
+  document.title = next || FIXED_APP_TITLE
 }
 
-export function getTitle(_title?: string) {
-  document.title = FIXED_APP_TITLE
+export function getTitle(title?: string) {
+  const next = (title || '').trim()
+  document.title = next || FIXED_APP_TITLE
 }
 
 /** 切换账号或退出当前账号时清空账号专属本地展示缓存，避免跨账号串号 */

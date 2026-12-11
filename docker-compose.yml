@@ -1,7 +1,7 @@
 services:
-  xqu-panel:
-    image: ghcr.io/kermit6060-png/xqu-panel:latest
-    container_name: xqu-panel
+  x-panel:
+    image: ghcr.io/kermit6060-png/x-panel:latest
+    container_name: x-panel
     volumes:
       - ./data:/data
     ports:

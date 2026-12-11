@@ -1,14 +1,14 @@
-[[ 简体中文 ]](https://github.com/kermit6060-png/xqu-panel/blob/main/README.md) |
-[[ English ]](https://github.com/kermit6060-png/xqu-panel/blob/main/README_EN.md)
+[[ 简体中文 ]](https://github.com/kermit6060-png/X-Panel/blob/main/README.md) |
+[[ English ]](https://github.com/kermit6060-png/X-Panel/blob/main/README_EN.md)
 
 <div align="center">
 
 
 # X-Panel
 
-[![GitHub Release](https://img.shields.io/github/v/release/kermit6060-png/xqu-panel?color=0F766E&label=Release)](https://github.com/kermit6060-png/xqu-panel/releases)
-[![GitHub](https://img.shields.io/badge/GitHub-X--Panel-242424?logo=github)](https://github.com/kermit6060-png/xqu-panel)
-[![Docker](https://img.shields.io/badge/GHCR-Docker-1c7aed?logo=docker&logoColor=fff)](https://github.com/kermit6060-png/xqu-panel/pkgs/container/xqu-panel)
+[![GitHub Release](https://img.shields.io/github/v/release/kermit6060-png/X-Panel?color=0F766E&label=Release)](https://github.com/kermit6060-png/X-Panel/releases)
+[![GitHub](https://img.shields.io/badge/GitHub-X--Panel-242424?logo=github)](https://github.com/kermit6060-png/X-Panel)
+[![Docker](https://img.shields.io/badge/GHCR-Docker-1c7aed?logo=docker&logoColor=fff)](https://github.com/kermit6060-png/X-Panel/pkgs/container/x-panel)
 
 **高颜值、轻量级、开箱即用的自托管网站导航与网页收藏面板。**
 
@@ -176,20 +176,20 @@
 
 ## 🧩 官方浏览器插件（Chrome / Edge）
 
-专为自托管 AnGe-Panel 打造的开源 **Manifest V3** 配套浏览器扩展，零统计、零中转服务器，浏览器与你的自建面板直连通信。
+专为自托管 X-Panel 打造的开源 **Manifest V3** 配套浏览器扩展，零统计、零中转服务器，浏览器与你的自建面板直连通信。
 
 <table>
   <tr>
     <td width="33.3%" align="center">
-      <img src="./doc/images/extension/ext-quick-add-zh.png" width="100%" alt="AnGe-Panel 浏览器插件快捷添加（浅色）" /><br />
+      <img src="./doc/images/extension/ext-quick-add-zh.png" width="100%" alt="X-Panel 浏览器插件快捷添加（浅色）" /><br />
       <sub>一键快捷收藏（网站导航 / 网页收藏 + 图标自动提取）</sub>
     </td>
     <td width="33.3%" align="center">
-      <img src="./doc/images/extension/ext-duplicate-dark-zh.png" width="100%" alt="AnGe-Panel 浏览器插件重复检测（深色）" /><br />
+      <img src="./doc/images/extension/ext-duplicate-dark-zh.png" width="100%" alt="X-Panel 浏览器插件重复检测（深色）" /><br />
       <sub>实时去重提醒（深色同步 + 右上角定位所在分组）</sub>
     </td>
     <td width="33.3%" align="center">
-      <img src="./doc/images/extension/ext-sync-bookmarks-zh.png" width="100%" alt="AnGe-Panel 浏览器插件同步收藏夹" /><br />
+      <img src="./doc/images/extension/ext-sync-bookmarks-zh.png" width="100%" alt="X-Panel 浏览器插件同步收藏夹" /><br />
       <sub>分目录同步收藏夹（子目录合并 + 自动跳过已存在）</sub>
     </td>
   </tr>
@@ -197,17 +197,17 @@
 
 ### 核心能力
 
-- **零配置无感配对 & 外观同步**：在浏览器打开并登录你的 AnGe-Panel 页面即可自动安全配对，无需手动填地址或账号密码；支持多面板一键扫描切换，并实时同步面板的浅色/深色主题、界面语言与全局圆角。
+- **零配置无感配对 & 外观同步**：在浏览器打开并登录你的 X-Panel 页面即可自动安全配对，无需手动填地址或账号密码；支持多面板一键扫描切换，并实时同步面板的浅色/深色主题、界面语言与全局圆角。
 - **快捷收藏当前网页（`Alt+S` / 页面右键）**：一键添加到「网站导航」（默认精简根域名，轻点地址可切换完整 URL）或「网页收藏」（保留完整地址）；内置 `提取标题 | 域名前缀 | 域名` 工具、自动提取图标并离线缓存至面板，同时在右上角实时提示重复链接所在分组。
 - **分目录同步浏览器书签**：支持 `书签栏 / 其他书签 / 移动设备` 切换，多级嵌套子目录自动合并为一级分组，支持全选、反选、逐项勾选并自动跳过面板中已存在的域名。
 - **独立发版与站内自动识别最新版**：浏览器插件拥有独立版本发布流（`ext-v*`），在面板 **「系统设置 → 浏览器插件」** 中可实时查看当前连接状态、自动识别 GitHub 最新扩展包版本并一键下载更新。
 
 ### 安装与连接
 
-1. **推荐方式（面板内直接下载）**：登录你的 AnGe-Panel，进入 **「系统设置 → 浏览器插件」**，点击 **「下载安装包 (.zip)」**（自动解析 GitHub 最新独立扩展包）并解压到本地固定目录。
-2. **手动从 GitHub Releases 下载**：前往 [GitHub Releases](https://github.com/liandu2024/AnGe-Panel/releases) 下载最新 `ext-v*` 发布中的 `ange-panel-extension.zip` 并解压。
+1. **推荐方式（面板内直接下载）**：登录你的 X-Panel，进入 **「系统设置 → 浏览器插件」**，点击 **「下载安装包 (.zip)」**（自动解析 GitHub 最新独立扩展包）并解压到本地固定目录。
+2. **手动从 GitHub Releases 下载**：前往 [GitHub Releases](https://github.com/kermit6060-png/X-Panel/releases) 下载最新 `ext-v*` 发布中的 `x-panel-extension.zip` 并解压。
 3. **加载扩展**：打开 `chrome://extensions/` 或 `edge://extensions/`，开启右上角/左侧的 **「开发人员模式」**，点击 **「加载已解压的扩展程序」** 并选择解压后的文件夹。
-4. **自动配对**：回到已登录的 AnGe-Panel 网页刷新一次（或在「系统设置 → 浏览器插件」点击「自动连接」），即完成零配置绑定。
+4. **自动配对**：回到已登录的 X-Panel 网页刷新一次（或在「系统设置 → 浏览器插件」点击「自动连接」），即完成零配置绑定。
 
 > 扩展源码、本地构建打包与 Chrome / Edge 商店说明详见 [browser-extension/README.md](./browser-extension/README.md)（Chrome Web Store 扩展 ID：`bkhlfjcacmhiiodgmjibkmfomnamlmff`）。
 
@@ -215,7 +215,7 @@
 
 ## 🚀 三平台部署指南（Docker / Linux / OpenWrt）
 
-AnGe-Panel 全面支持 **Docker 容器**、**Linux 原生单二进制** 与 **OpenWrt 路由器** 三种部署形态，全部支持自定义监听端口与无损升级：
+X-Panel 全面支持 **Docker 容器**、**Linux 原生单二进制** 与 **OpenWrt 路由器** 三种部署形态，全部支持自定义监听端口与无损升级：
 
 | 部署平台 | 适用环境 | 支持架构 | 部署方式 | 升级方式 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -228,10 +228,10 @@ AnGe-Panel 全面支持 **Docker 容器**、**Linux 原生单二进制** 与 **O
 在支持 Docker 的设备上执行以下命令即可一键启动：
 
 ```bash
-docker run -d --name xqu-panel --restart=unless-stopped \
+docker run -d --name x-panel --restart=unless-stopped \
   -p 3006:3006 \
   -v /root/xqu-data:/data \
-  ghcr.io/kermit6060-png/xqu-panel:latest
+  ghcr.io/kermit6060-png/x-panel:latest
 ```
 
 > 说明：`/root/xqu-data` 会持久化 `conf`、`database`、`uploads`、`runtime` 全部数据，后续升级只需保留该目录即可**无损升级**。也可使用仓库根目录的 [docker-compose.yml](./docker-compose.yml) 启动。
@@ -239,15 +239,15 @@ docker run -d --name xqu-panel --restart=unless-stopped \
 #### 无损升级
 
 ```bash
-docker pull ghcr.io/kermit6060-png/xqu-panel:latest
-docker stop xqu-panel && docker rm xqu-panel
-docker run -d --name xqu-panel --restart=unless-stopped \
+docker pull ghcr.io/kermit6060-png/x-panel:latest
+docker stop x-panel && docker rm x-panel
+docker run -d --name x-panel --restart=unless-stopped \
   -p 3006:3006 \
   -v /root/xqu-data:/data \
-  ghcr.io/kermit6060-png/xqu-panel:latest
+  ghcr.io/kermit6060-png/x-panel:latest
 ```
 
-> 提示：如需自定义访问端口，Docker 桥接模式可直接修改宿主机映射 `-p 8080:3006`；使用 `--network host` 模式时可通过 `-e ANGE_PORT=8080` 直接指定容器监听端口。
+> 提示：如需自定义访问端口，Docker 桥接模式可直接修改宿主机映射 `-p 8080:3006`；使用 `--network host` 模式时可通过 `-e X_PANEL_PORT=8080` 直接指定容器监听端口。
 
 ---
 
@@ -258,11 +258,11 @@ docker run -d --name xqu-panel --restart=unless-stopped \
 #### 一键安装（交互或参数指定自定义端口）
 
 ```bash
-# 交互式安装（将提示输入自定义端口与数据目录，回车使用默认 3005 与 /opt/xqu-panel）
-curl -fsSL https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-linux.sh | sudo sh
+# 交互式安装（将提示输入自定义端口与数据目录，回车使用默认 3005 与 /opt/x-panel）
+curl -fsSL https://raw.githubusercontent.com/kermit6060-png/X-Panel/main/scripts/install-linux.sh | sudo sh
 
 # 或非交互直接指定自定义端口与数据目录（示例：8080 端口）
-curl -fsSL https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-linux.sh | sudo sh -s -- --port 8080 --data-dir /opt/xqu-panel
+curl -fsSL https://raw.githubusercontent.com/kermit6060-png/X-Panel/main/scripts/install-linux.sh | sudo sh -s -- --port 8080 --data-dir /opt/x-panel
 ```
 
 > 国内网络可前置镜像加速变量：`GH_PROXY=https://gh-proxy.com/ curl -fsSL ...`
@@ -271,18 +271,18 @@ curl -fsSL https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scrip
 
 ```bash
 # 随时修改监听端口并自动重启
-curl -fsSL https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-linux.sh | sudo sh -s -- --set-port 8888
+curl -fsSL https://raw.githubusercontent.com/kermit6060-png/X-Panel/main/scripts/install-linux.sh | sudo sh -s -- --set-port 8888
 
 # 保留数据目录与自定义端口无损升级
-curl -fsSL https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-linux.sh | sudo sh -s -- --upgrade
+curl -fsSL https://raw.githubusercontent.com/kermit6060-png/X-Panel/main/scripts/install-linux.sh | sudo sh -s -- --upgrade
 
 # 卸载服务与程序（默认保留数据目录；加 --purge 可一并清除数据）
-curl -fsSL https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-linux.sh | sudo sh -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/kermit6060-png/X-Panel/main/scripts/install-linux.sh | sudo sh -s -- --uninstall
 
 # 查看服务状态与实时日志 / 重置管理员密码
-sudo systemctl status xqu-panel
-sudo journalctl -u xqu-panel -f
-sudo /usr/local/bin/xqu-panel -data-dir /opt/xqu-panel -password-reset
+sudo systemctl status x-panel
+sudo journalctl -u x-panel -f
+sudo /usr/local/bin/x-panel -data-dir /opt/x-panel -password-reset
 ```
 
 ---
@@ -298,21 +298,21 @@ sudo /usr/local/bin/xqu-panel -data-dir /opt/xqu-panel -password-reset
 
 ```sh
 # 默认端口 3005 安装
-sh -c "$(wget -qO- https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-openwrt.sh)"
+sh -c "$(wget -qO- https://raw.githubusercontent.com/kermit6060-png/X-Panel/main/scripts/install-openwrt.sh)"
 
 # 指定自定义端口（如 8080）与外挂存储数据目录（适合内置 Flash 较小的路由器）
-wget -qO /tmp/install-openwrt.sh https://raw.githubusercontent.com/kermit6060-png/xqu-panel/main/scripts/install-openwrt.sh
-sh /tmp/install-openwrt.sh --port 8080 --data-dir /mnt/sda1/xqu-panel
+wget -qO /tmp/install-openwrt.sh https://raw.githubusercontent.com/kermit6060-png/X-Panel/main/scripts/install-openwrt.sh
+sh /tmp/install-openwrt.sh --port 8080 --data-dir /mnt/sda1/x-panel
 ```
 
 #### 方式二：安装 Release 中的 `.ipk` 软件包（OpenWrt 21.02–24.10 `opkg`）
 
 > OpenWrt 25.x 已切换为 `apk` 包管理器，推荐使用上方「方式一」一键脚本；OpenWrt 21.02–24.10（`opkg`）两种方式均可。
 
-从 [GitHub Releases](https://github.com/kermit6060-png/xqu-panel/releases) 下载对应架构的 `xqu-panel_<版本>_<架构>.ipk` 及架构无关的 `luci-app-xqu-panel_<版本>_all.ipk`：
+从 [GitHub Releases](https://github.com/kermit6060-png/X-Panel/releases) 下载对应架构的 `x-panel_<版本>_<架构>.ipk` 及架构无关的 `luci-app-x-panel_<版本>_all.ipk`：
 
 ```sh
-opkg install xqu-panel_*_*.ipk luci-app-xqu-panel_*_all.ipk
+opkg install x-panel_*_*.ipk luci-app-x-panel_*_all.ipk
 ```
 
 安装完成后刷新 OpenWrt 管理后台，即可在 **「服务 → X-Panel」** 中可视化开关服务、修改自定义端口/数据目录并一键打开面板。
@@ -321,12 +321,12 @@ opkg install xqu-panel_*_*.ipk luci-app-xqu-panel_*_all.ipk
 
 ```sh
 # 通过 UCI 一行修改自定义端口并自动重载生效
-uci set xqu-panel.main.port='8080'
-uci commit xqu-panel
-/etc/init.d/xqu-panel restart
+uci set x-panel.main.port='8080'
+uci commit x-panel
+/etc/init.d/x-panel restart
 
 # 查看运行日志（内存循环日志，不写闪存）
-logread -e xqu-panel
+logread -e x-panel
 
 # 无损升级（保留自定义端口与数据目录，亦可在「系统设置 → 关于」一键热升级）
 sh /tmp/install-openwrt.sh --upgrade
@@ -336,15 +336,15 @@ sh /tmp/install-openwrt.sh --upgrade
 
 ## ⚙️ 命令行参数与环境变量参考
 
-自定义监听端口优先级（由高到低）：**`-port` 参数 > `ANGE_PORT` 环境变量 > `conf/conf.ini` (`http_port`) > 默认 `3005`**。
+自定义监听端口优先级（由高到低）：**`-port` 参数 > `X_PANEL_PORT` 环境变量 > `conf/conf.ini` (`http_port`) > 默认 `3005`**。
 
 | 参数 | 环境变量 | 说明 | 默认值 |
 | :--- | :--- | :--- | :--- |
-| `-port` | `ANGE_PORT` | 自定义 HTTP 监听端口（1–65535） | `3005`（或 `conf.ini`） |
-| `-host` | `ANGE_HOST` | 自定义绑定地址（如 `127.0.0.1`、`192.168.1.1`） | 空（监听全部网卡） |
-| `-data-dir` | `ANGE_DATA_DIR` | 数据根目录（存放 `conf/`、`database/`、`uploads/`、`runtime/`） | 当前目录 |
-| `-web-dir` | `ANGE_WEB_DIR` | 可选外部前端目录（存在时优先覆盖内嵌前端） | 自动探测 `./web` 或内置资源 |
-| `-log-file` | `ANGE_LOG_FILE` | 是否写入滚动日志文件（`false` 时仅输出 stdout） | `true`（服务脚本默认 `false`） |
+| `-port` | `X_PANEL_PORT` | 自定义 HTTP 监听端口（1–65535） | `3005`（或 `conf.ini`） |
+| `-host` | `X_PANEL_HOST` | 自定义绑定地址（如 `127.0.0.1`、`192.168.1.1`） | 空（监听全部网卡） |
+| `-data-dir` | `X_PANEL_DATA_DIR` | 数据根目录（存放 `conf/`、`database/`、`uploads/`、`runtime/`） | 当前目录 |
+| `-web-dir` | `X_PANEL_WEB_DIR` | 可选外部前端目录（存在时优先覆盖内嵌前端） | 自动探测 `./web` 或内置资源 |
+| `-log-file` | `X_PANEL_LOG_FILE` | 是否写入滚动日志文件（`false` 时仅输出 stdout） | `true`（服务脚本默认 `false`） |
 | `-version` | — | 查看版本号与编译架构后退出 | — |
 | `-password-reset` | — | 重置首位管理员密码（可搭配 `-data-dir` 使用） | — |
 
@@ -387,4 +387,4 @@ sh /tmp/install-openwrt.sh --upgrade
 
 ---
 
-[![Star History Chart](https://api.star-history.com/svg?repos=kermit6060-png/xqu-panel&type=Date)](https://star-history.com/#kermit6060-png/xqu-panel&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=kermit6060-png/X-Panel&type=Date)](https://star-history.com/#kermit6060-png/X-Panel&Date)

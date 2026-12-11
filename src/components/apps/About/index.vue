@@ -211,7 +211,7 @@ function handleCancelUpdate() {
 }
 
 function handleOpenReleasePage() {
-  const url = updateInfo.value?.releaseUrl || 'https://github.com/kermit6060-png/xqu-panel/releases'
+  const url = updateInfo.value?.releaseUrl || 'https://github.com/kermit6060-png/X-Panel/releases'
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 
@@ -268,7 +268,7 @@ onUnmounted(() => {
       </p>
       <div class="flex items-center gap-2 mt-1.5">
         <a
-          href="https://github.com/kermit6060-png/xqu-panel/releases"
+          href="https://github.com/kermit6060-png/X-Panel/releases"
           target="_blank"
           rel="noopener noreferrer"
           class="sp-version-pill font-mono-tabular"
@@ -290,7 +290,7 @@ onUnmounted(() => {
     <div class="sp-about-divider" />
 
     <div class="sp-about-links">
-      <a href="https://github.com/kermit6060-png/xqu-panel" target="_blank" rel="noopener noreferrer" class="sp-community-chip">
+      <a href="https://github.com/kermit6060-png/X-Panel" target="_blank" rel="noopener noreferrer" class="sp-community-chip">
         <img class="w-4 h-4 object-contain" :src="srcGithub" alt="GitHub">
         <span>GitHub</span>
       </a>

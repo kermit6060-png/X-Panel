@@ -172,8 +172,8 @@ func TestEmbeddedWebFSServing(t *testing.T) {
 		"index.html":        &fstest.MapFile{Data: []byte(`<!DOCTYPE html><html><head><link rel="stylesheet" href="/custom/index.css"></head><body>OK<script defer src="/custom/index.js"></script></body></html>`)},
 		"assets/app.js":     &fstest.MapFile{Data: []byte(`console.log("ok")`)},
 		"sw.js":                    &fstest.MapFile{Data: []byte(`self.addEventListener("install",()=>{})`)},
-		"extension-bridge.js":      &fstest.MapFile{Data: []byte(`window.__ANGE_PANEL_EXT_BRIDGE__=true;`)},
-		"ange-panel-extension.zip": &fstest.MapFile{Data: []byte("PK\x03\x04test-zip")},
+		"extension-bridge.js":      &fstest.MapFile{Data: []byte(`window.__X_PANEL_EXT_BRIDGE__=true;`)},
+		"x-panel-extension.zip": &fstest.MapFile{Data: []byte("PK\x03\x04test-zip")},
 		"favicon.svg":              &fstest.MapFile{Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`)},
 	}
 
@@ -187,7 +187,7 @@ func TestEmbeddedWebFSServing(t *testing.T) {
 	r.GET("/", serveIndexHTMLFromSource(src))
 	r.GET("/sw.js", serveSingleWebFile(src, "sw.js"))
 	r.GET("/extension-bridge.js", serveSingleWebFile(src, "extension-bridge.js"))
-	r.GET("/ange-panel-extension.zip", serveSingleWebFile(src, "ange-panel-extension.zip"))
+	r.GET("/x-panel-extension.zip", serveSingleWebFile(src, "x-panel-extension.zip"))
 	r.GET("/favicon.svg", serveSingleWebFile(src, "favicon.svg"))
 	mountWebSubDir(r, "/assets", src, "assets")
 
@@ -237,23 +237,23 @@ func TestEmbeddedWebFSServing(t *testing.T) {
 	// 5. 内嵌 /extension-bridge.js 正常返回并带 no-cache（允许升级后即时更新）
 	w6 := httptest.NewRecorder()
 	r.ServeHTTP(w6, httptest.NewRequest(http.MethodGet, "/extension-bridge.js", nil))
-	if w6.Code != http.StatusOK || !strings.Contains(w6.Body.String(), "__ANGE_PANEL_EXT_BRIDGE__") {
+	if w6.Code != http.StatusOK || !strings.Contains(w6.Body.String(), "__X_PANEL_EXT_BRIDGE__") {
 		t.Fatalf("expected 200 embedded /extension-bridge.js, got %d %q", w6.Code, w6.Body.String())
 	}
 	if !strings.Contains(w6.Header().Get("Cache-Control"), "no-cache") {
 		t.Fatalf("expected no-cache for /extension-bridge.js, got %q", w6.Header().Get("Cache-Control"))
 	}
 
-	// 6. 内嵌 /ange-panel-extension.zip 正常下载并带附件头与 no-cache
+	// 6. 内嵌 /x-panel-extension.zip 正常下载并带附件头与 no-cache
 	w7 := httptest.NewRecorder()
-	r.ServeHTTP(w7, httptest.NewRequest(http.MethodGet, "/ange-panel-extension.zip", nil))
+	r.ServeHTTP(w7, httptest.NewRequest(http.MethodGet, "/x-panel-extension.zip", nil))
 	if w7.Code != http.StatusOK || !strings.HasPrefix(w7.Body.String(), "PK") {
-		t.Fatalf("expected 200 embedded /ange-panel-extension.zip, got %d %q", w7.Code, w7.Body.String())
+		t.Fatalf("expected 200 embedded /x-panel-extension.zip, got %d %q", w7.Code, w7.Body.String())
 	}
-	if !strings.Contains(w7.Header().Get("Content-Disposition"), "ange-panel-extension.zip") {
-		t.Fatalf("expected attachment header for /ange-panel-extension.zip, got %q", w7.Header().Get("Content-Disposition"))
+	if !strings.Contains(w7.Header().Get("Content-Disposition"), "x-panel-extension.zip") {
+		t.Fatalf("expected attachment header for /x-panel-extension.zip, got %q", w7.Header().Get("Content-Disposition"))
 	}
 	if !strings.Contains(w7.Header().Get("Cache-Control"), "no-cache") {
-		t.Fatalf("expected no-cache for /ange-panel-extension.zip, got %q", w7.Header().Get("Cache-Control"))
+		t.Fatalf("expected no-cache for /x-panel-extension.zip, got %q", w7.Header().Get("Cache-Control"))
 	}
 }

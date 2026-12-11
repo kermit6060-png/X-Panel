@@ -3,7 +3,7 @@ import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const defaultZipPath = resolve(__dirname, '..', '..', 'public', 'ange-panel-extension.zip')
+const defaultZipPath = resolve(__dirname, '..', '..', 'public', 'x-panel-extension.zip')
 
 const extensionId = (process.env.CWS_EXTENSION_ID || 'bkhlfjcacmhiiodgmjibkmfomnamlmff').trim()
 const clientId = (process.env.CWS_CLIENT_ID || '').trim()

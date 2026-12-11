@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const defaultZipPath = resolve(__dirname, '..', '..', 'public', 'ange-panel-extension.zip')
+const defaultZipPath = resolve(__dirname, '..', '..', 'public', 'x-panel-extension.zip')
 
 const API_BASE = 'https://api.addons.microsoftedge.microsoft.com/v1'
 const POLL_INTERVAL_MS = 3000

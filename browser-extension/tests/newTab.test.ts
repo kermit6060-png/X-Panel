@@ -29,7 +29,7 @@ describe('newTab redirect rules & URL normalization', () => {
     expect(normalizeNewTabTargetUrl('ange.ok1248.cn:4433')).toBe('https://ange.ok1248.cn:4433')
     expect(normalizeNewTabTargetUrl('localhost:3005')).toBe('http://localhost:3005')
     expect(normalizeNewTabTargetUrl('192.168.3.12:3005')).toBe('http://192.168.3.12:3005')
-    expect(normalizeNewTabTargetUrl('github.com/liandu2024')).toBe('https://github.com/liandu2024')
+    expect(normalizeNewTabTargetUrl('github.com/kermit6060-png')).toBe('https://github.com/kermit6060-png')
 
     expect(normalizeNewTabTargetUrl('')).toBe('')
     expect(normalizeNewTabTargetUrl('javascript:alert(1)')).toBe('')
