@@ -416,7 +416,7 @@ onBeforeUnmount(() => {
 }
 
 .sp-search-input::placeholder {
-  color: var(--sp-search-surface-ink-muted);
+  color: var(--sp-tabs-surface-ink);
 }
 
 .sp-search-input::-webkit-search-decoration,

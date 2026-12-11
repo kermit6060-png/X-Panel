@@ -150,8 +150,26 @@ export interface QuickAddPayload {
   title: string
   url: string
   favIconUrl?: string
+  tabId?: number
   existingItemId?: number
   existingItem?: PanelItem
+}
+
+export type PageToastVariant = 'loading' | 'success' | 'warning' | 'error'
+export type PageToastAction = 'open_panel'
+
+export interface PageToastPayload {
+  id: string
+  variant: PageToastVariant
+  message: string
+  detail?: string
+  theme: ThemeMode
+  globalRadiusEnabled: boolean
+  globalRadiusPx: number
+  durationMs?: number
+  actionLabel?: string
+  action?: PageToastAction
+  dismissLabel?: string
 }
 
 export interface SyncFoldersPayload {
@@ -167,7 +185,7 @@ export interface SyncFoldersPayload {
   }>
 }
 
-export const BRIDGE_CHANNEL = 'ange-panel-extension-bridge'
+export const BRIDGE_CHANNEL = 'x-panel-extension-bridge'
 export const BRIDGE_VERSION = 1
 
 export type RuntimeRequest =
