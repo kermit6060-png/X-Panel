@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sun-panel/api/api_v1/common/apiReturn"
 	"sun-panel/api/api_v1/common/base"
 	"sun-panel/global"
@@ -36,9 +37,10 @@ type GenerateDescriptionResponse struct {
 
 // OpenAIChatRequest OpenAI 兼容的聊天请求
 type OpenAIChatRequest struct {
-	Model    string              `json:"model"`
-	Messages []OpenAIChatMessage `json:"messages"`
-	Stream   bool                `json:"stream"`
+	Model     string              `json:"model"`
+	Messages  []OpenAIChatMessage `json:"messages"`
+	Stream    bool                `json:"stream"`
+	MaxTokens int                 `json:"max_tokens,omitempty"`
 }
 
 // OpenAIChatMessage OpenAI 聊天消息
@@ -58,7 +60,13 @@ type OpenAIChatResponse struct {
 
 // GeminiRequest Gemini 请求
 type GeminiRequest struct {
-	Contents []GeminiContent `json:"contents"`
+	Contents         []GeminiContent         `json:"contents"`
+	GenerationConfig *GeminiGenerationConfig `json:"generationConfig,omitempty"`
+}
+
+// GeminiGenerationConfig Gemini 生成参数
+type GeminiGenerationConfig struct {
+	MaxOutputTokens int `json:"maxOutputTokens,omitempty"`
 }
 
 // GeminiContent Gemini 内容
@@ -84,7 +92,8 @@ type GeminiResponse struct {
 
 // WorkersAIRequest Workers AI 请求
 type WorkersAIRequest struct {
-	Messages []OpenAIChatMessage `json:"messages"`
+	Messages  []OpenAIChatMessage `json:"messages"`
+	MaxTokens int                 `json:"max_tokens,omitempty"`
 }
 
 // WorkersAIResponse Workers AI 响应
@@ -150,8 +159,9 @@ func callAI(config AIConfig, prompt string) (string, error) {
 // callOpenAI 调用 OpenAI 兼容接口
 func callOpenAI(config AIConfig, prompt string) (string, error) {
 	aiReq := OpenAIChatRequest{
-		Model:  config.Model,
-		Stream: false,
+		Model:     config.Model,
+		Stream:    false,
+		MaxTokens: 60,
 		Messages: []OpenAIChatMessage{
 			{Role: "user", Content: prompt},
 		},
@@ -212,6 +222,7 @@ func callGemini(config AIConfig, prompt string) (string, error) {
 	}
 
 	gemReq := GeminiRequest{
+		GenerationConfig: &GeminiGenerationConfig{MaxOutputTokens: 60},
 		Contents: []GeminiContent{
 			{Parts: []GeminiPart{{Text: prompt}}},
 		},
@@ -269,6 +280,7 @@ func callWorkersAI(config AIConfig, prompt string) (string, error) {
 	// BaseURL 格式: https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}
 	// APIKey 是 Cloudflare API Token
 	aiReq := WorkersAIRequest{
+		MaxTokens: 60,
 		Messages: []OpenAIChatMessage{
 			{Role: "user", Content: prompt},
 		},
@@ -319,6 +331,31 @@ func callWorkersAI(config AIConfig, prompt string) (string, error) {
 	return wResp.Result.Response, nil
 }
 
+// normalizeDescription 把 AI 返回规范化到 25 字以内：跳过开场白行（“以下是…”、
+// 以冒号结尾的引导行），取第一行有效内容，去首尾引号与空白，超长按 rune 截断。
+func normalizeDescription(s string) string {
+	for _, line := range strings.Split(s, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasSuffix(line, "：") || strings.HasSuffix(line, ":") || strings.Contains(line, "以下是") {
+			continue
+		}
+		line = strings.Trim(line, "\"'“”‘’")
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if idx := strings.Index(line, "："); idx > 0 && idx < len(line) && (strings.HasPrefix(line, "描述") || strings.HasPrefix(line, "网站描述")) {
+			line = strings.TrimSpace(line[idx+len("："):])
+		}
+		runes := []rune(line)
+		if len(runes) > 25 {
+			line = string(runes[:25])
+		}
+		return strings.TrimSpace(line)
+	}
+	return ""
+}
+
 // GenerateDescription AI 生成网站描述
 // @Summary AI 生成网站描述
 // @Description 根据网址和标题，使用 AI 生成网站描述
@@ -340,8 +377,8 @@ func (i *ItemIcon) GenerateDescription(c *gin.Context) {
 		return
 	}
 
-	// 构造 AI 提示词
-	prompt := fmt.Sprintf("请为以下网站生成一段简短的中文描述（15-20字）：\n网址：%s\n标题：%s\n\n要求：简洁明了，突出网站的主要功能和特点。", req.URL, req.Title)
+	// 构造 AI 提示词：25 字以内，只输出描述本身（不要解释、不要加引号、不要加多余文字）
+	prompt := fmt.Sprintf("请为以下网站生成一段简短的中文描述（25字以内，只输出描述本身，不要解释、不要加引号、不要加多余文字）：\n网址：%s\n标题：%s", req.URL, req.Title)
 
 	// 获取 AI 配置并调用
 	config := getAIConfig(c)
@@ -350,6 +387,9 @@ func (i *ItemIcon) GenerateDescription(c *gin.Context) {
 		apiReturn.Error(c, err.Error())
 		return
 	}
+
+	// 硬上限：模型常不遵守字数要求，返回后统一规范化到 25 字以内
+	description = normalizeDescription(description)
 
 	if description == "" {
 		apiReturn.Error(c, "AI 返回的描述为空")
