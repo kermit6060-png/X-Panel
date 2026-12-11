@@ -3,7 +3,7 @@ import type { LangSetting, ResolvedLang } from './types'
 const MESSAGES = {
   'zh-CN': {
     brand: 'X-Panel',
-    brandSlogan: '颜值+体验，双天花板书签',
+    brandSlogan: '一键收藏，快速访问',
     themeLabel: '主题',
     themeSystem: '跟随系统',
     themeLight: '浅色模式',
@@ -163,7 +163,7 @@ const MESSAGES = {
   },
   'zh-TW': {
     brand: 'X-Panel',
-    brandSlogan: '顏值+體驗，雙天花板書籤',
+    brandSlogan: '一鍵收藏，快速訪問',
     themeLabel: '主題',
     themeSystem: '跟隨系統',
     themeLight: '淺色模式',
@@ -318,7 +318,7 @@ const MESSAGES = {
   },
   'en-US': {
     brand: 'X-Panel',
-    brandSlogan: 'Design & UX Perfected',
+    brandSlogan: 'One-click save, instant access',
     themeLabel: 'Theme',
     themeSystem: 'System',
     themeLight: 'Light',
