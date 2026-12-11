@@ -3642,7 +3642,6 @@ onMounted(() => {
       })
     }
   }).catch(() => {})
-  setTitle()
   const pendingToast = consumePendingSessionToast()
   if (pendingToast)
     ms.success(t(pendingToast.key, pendingToast.params || {}))
