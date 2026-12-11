@@ -111,6 +111,6 @@ describe('idempotent initialization', () => {
     expect(sql).not.toContain('seed/')
     expect(sql).not.toContain('uploads/')
     const asset = readFileSync(new URL('../../assets/version', import.meta.url), 'utf8').trim()
-    expect(asset).toBe('251|2.51')
+    expect(asset).toBe('252|2.52')
   })
 })
