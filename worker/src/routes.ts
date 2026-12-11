@@ -399,10 +399,10 @@ export function registerRoutes(app: AppHono) {
     return ok(c, {
       tagName: '',
       version: '',
-      assetName: 'x-panel-extension.zip',
+      assetName: 'ange-panel-extension.zip',
       assetSize: 0,
-      downloadUrl: 'https://github.com/liandu2024/X-Panel/releases/latest/download/x-panel-extension.zip',
-      releaseUrl: 'https://github.com/liandu2024/X-Panel/releases',
+      downloadUrl: 'https://github.com/kermit6060-png/X-Panel/releases/latest/download/ange-panel-extension.zip',
+      releaseUrl: 'https://github.com/kermit6060-png/X-Panel/releases',
       publishedAt: '',
       source: 'fallback',
     })
@@ -721,7 +721,7 @@ function sanitizeLoginImage(raw: string) {
 }
 
 async function fetchLatestRelease() {
-  const response = await fetch('https://api.github.com/repos/liandu2024/X-Panel/releases/latest', {
+  const response = await fetch('https://api.github.com/repos/kermit6060-png/X-Panel/releases/latest', {
     headers: {
       'Accept': 'application/vnd.github+json',
       'User-Agent': `X-Panel/${VERSION_NAME}`,
