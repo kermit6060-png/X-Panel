@@ -97,18 +97,12 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', handleClickOutsi
         :title="session ? `${session.origin} (${session.username})` : t('brand')"
         @click="session ? toggleBrandMenu() : undefined"
       >
-        <!-- X-Panel 官方矢量 Logo（对齐 public/favicon.svg：深色＋青绿渐变交叉笔触；暗色笔触在深色模式同步主站 #F3F6FA） -->
+        <!-- X-Panel 官方矢量 Logo（对齐 public/favicon.svg：深蓝底＋青绿斜杠＋白笔，2026-12-12 定版 5 号） -->
         <span class="brand-logo" aria-hidden="true">
           <svg viewBox="0 0 512 512" fill="none">
-            <defs>
-              <linearGradient id="xpanel-teal" x1="400" y1="60" x2="200" y2="452" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#14B8A6" />
-                <stop offset="48%" stop-color="#0F766E" />
-                <stop offset="100%" stop-color="#115E59" />
-              </linearGradient>
-            </defs>
-            <line x1="100" y1="100" x2="412" y2="412" :stroke="effectiveDark ? '#F3F6FA' : '#111827'" stroke-width="130" stroke-linecap="round" />
-            <line x1="412" y1="100" x2="100" y2="412" stroke="url(#xpanel-teal)" stroke-width="130" stroke-linecap="round" />
+            <rect width="512" height="512" rx="100" fill="#1f2a44"/>
+              <rect x="246.5" y="74.5" width="19" height="363" fill="#ffffff" transform="rotate(40 256 256)"/>
+              <polygon points="131,115 206,115 381,396 306,396" fill="#14a38b"/>
           </svg>
         </span>
         <span class="brand-text">
