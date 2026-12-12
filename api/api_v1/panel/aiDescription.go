@@ -444,13 +444,14 @@ func (i *ItemIcon) BatchGenerateDescriptions(c *gin.Context) {
 			continue
 		}
 
-		prompt := fmt.Sprintf("请为以下网站生成一段简短的中文描述（15-20字）：\n网址：%s\n标题：%s\n\n要求：简洁明了，突出网站的主要功能和特点。", item.Url, item.Title)
+		prompt := fmt.Sprintf("请为以下网站生成一段简短的中文描述（25字以内，只输出描述本身，不要解释、不要加引号、不要加多余文字）：\n网址：%s\n标题：%s", item.Url, item.Title)
 		description, err := callAI(config, prompt)
 		if err != nil {
 			result.Failed++
 			continue
 		}
 
+		description = normalizeDescription(description)
 		if description == "" {
 			result.Failed++
 			continue
