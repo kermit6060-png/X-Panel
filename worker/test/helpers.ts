@@ -152,6 +152,16 @@ export class MemoryR2 {
   async delete(key: string) {
     this.objects.delete(key)
   }
+
+  async list(opts?: { prefix?: string, cursor?: string, limit?: number }) {
+    const prefix = opts?.prefix ?? ''
+    const keys = [...this.objects.keys()].filter(key => key.startsWith(prefix)).sort()
+    return {
+      objects: keys.map(key => ({ key })),
+      truncated: false,
+      cursor: undefined,
+    }
+  }
 }
 
 export interface TestEnv extends Env {

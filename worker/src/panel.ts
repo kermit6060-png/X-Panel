@@ -258,7 +258,27 @@ async function runBatch(env: Env, statements: ReturnType<ReturnType<Env['DB']['p
 }
 
 async function replaceGroups(env: Env, userId: number, groups: Array<Record<string, unknown>>, mode: 'append' | 'overwrite') {
-  const planned: Array<{ params: unknown[], items: unknown[][] }> = []
+  // 追加导入去重（界面承诺“自动跳过重复项目”）：同名同类型分组复用，
+  // 组内 URL 已存在的条目跳过，不再整组复制一份。
+  const existingGroupId = new Map<string, number>()
+  const existingUrls = new Map<number, Set<string>>()
+  if (mode === 'append') {
+    const rows = await env.DB.prepare(
+      'SELECT id, title, group_type FROM item_icon_group WHERE user_id = ? AND deleted_at IS NULL',
+    ).bind(userId).all<{ id: number, title: string, group_type: string }>()
+    for (const row of rows.results ?? [])
+      existingGroupId.set(`${row.group_type === 'webpage' ? 'webpage' : 'website'}\n${String(row.title ?? '').trim()}`, asNumber(row.id))
+    const itemRows = await env.DB.prepare(
+      'SELECT item_icon_group_id, url FROM item_icon WHERE user_id = ? AND deleted_at IS NULL',
+    ).bind(userId).all<{ item_icon_group_id: number, url: string }>()
+    for (const row of itemRows.results ?? []) {
+      const gid = asNumber(row.item_icon_group_id)
+      const set = existingUrls.get(gid) ?? new Set<string>()
+      set.add(String(row.url ?? ''))
+      existingUrls.set(gid, set)
+    }
+  }
+  const planned: Array<{ params: unknown[], items: unknown[][], existingId: number }> = []
   let skipped = 0
   let itemTotal = 0
   for (const group of groups) {
@@ -270,6 +290,8 @@ async function replaceGroups(env: Env, userId: number, groups: Array<Record<stri
     }
     const stamp = nowIso()
     const groupType = String(group.groupType ?? '').toLowerCase() === 'webpage' ? 'webpage' : 'website'
+    const existingId = mode === 'append' ? (existingGroupId.get(`${groupType}\n${title}`) ?? 0) : 0
+    const seenUrls = new Set<string>(existingId ? (existingUrls.get(existingId) ?? []) : [])
     const itemParams: unknown[][] = []
     let index = 0
     for (const item of rawItems) {
@@ -280,30 +302,42 @@ async function replaceGroups(env: Env, userId: number, groups: Array<Record<stri
         skipped++
         continue
       }
+      if (mode === 'append') {
+        const url = String(prepared.params[4] ?? '')
+        if (url && seenUrls.has(url)) {
+          skipped++
+          continue
+        }
+        if (url)
+          seenUrls.add(url)
+      }
       itemParams.push(prepared.params)
     }
     planned.push({
       params: [stamp, stamp, String(group.icon ?? ''), clip(title, 50), clip(String(group.description ?? ''), 1000), asNumber(group.sort) || 9999, groupType, group.isPrivate ? 1 : 0, userId],
       items: itemParams,
+      existingId,
     })
   }
   if (planned.length + itemTotal > 1000)
     return { groups: 0, items: 0, skippedItems: skipped, error: '单次导入最多 1000 个分组和图标，请拆开后再导入' }
   if (mode === 'overwrite') {
-    const stamp = nowIso()
-    await env.DB.prepare('UPDATE item_icon SET deleted_at = ? WHERE user_id = ? AND deleted_at IS NULL').bind(stamp, userId).run()
-    await env.DB.prepare('UPDATE item_icon_group SET deleted_at = ? WHERE user_id = ? AND deleted_at IS NULL').bind(stamp, userId).run()
+    // 覆盖导入直接硬删旧数据，不留软删除死行（jin 2026-12-12 定：旧的自动清）。
+    await env.DB.prepare('DELETE FROM item_icon WHERE user_id = ?').bind(userId).run()
+    await env.DB.prepare('DELETE FROM item_icon_group WHERE user_id = ?').bind(userId).run()
   }
   if (planned.length === 0)
     return { groups: 0, items: 0, skippedItems: skipped }
-  const groupResults = await runBatch(env, planned.map(group => env.DB.prepare(
+  const newGroups = planned.filter(group => !group.existingId)
+  const groupResults = await runBatch(env, newGroups.map(group => env.DB.prepare(
     `INSERT INTO item_icon_group (created_at, updated_at, icon, title, description, sort, group_type, is_private, user_id)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(...group.params)))
+  let newIndex = 0
   const itemStatements = []
-  for (let index = 0; index < planned.length; index++) {
-    const groupId = asNumber(groupResults[index]?.meta?.last_row_id)
-    for (const params of planned[index].items) {
+  for (const group of planned) {
+    const groupId = group.existingId || asNumber(groupResults[newIndex++]?.meta?.last_row_id)
+    for (const params of group.items) {
       params[13] = groupId
       itemStatements.push(env.DB.prepare(ITEM_INSERT_SQL).bind(...params))
     }
@@ -313,7 +347,7 @@ async function replaceGroups(env: Env, userId: number, groups: Array<Record<stri
   return { groups: planned.length, items: itemStatements.length, skippedItems: skipped }
 }
 
-function manifestFromRows(groups: ReturnType<typeof mapGroup>[], items: ReturnType<typeof mapItem>[], userConfig: { panel?: unknown, searchEngine?: unknown } | null) {
+function manifestFromRows(groups: ReturnType<typeof mapGroup>[], items: ReturnType<typeof mapItem>[], userConfig: { panel?: unknown, searchEngine?: unknown } | null, fileMetas: Array<Record<string, unknown>> = []) {
   const byGroup = new Map<number, ReturnType<typeof mapItem>[]>()
   for (const item of items) {
     const list = byGroup.get(item.itemIconGroupId) ?? []
@@ -349,7 +383,7 @@ function manifestFromRows(groups: ReturnType<typeof mapGroup>[], items: ReturnTy
     appVersion: VERSION_NAME,
     icons,
     userConfig: userConfig ?? undefined,
-    files: [],
+    files: fileMetas,
   }
   const md5 = createHash('md5').update(JSON.stringify({ ...manifest, md5: undefined })).digest('hex')
   manifest.md5 = md5
@@ -370,10 +404,152 @@ async function loadUserBundle(env: Env, userId: number) {
     if (cfg.search_engine_json)
       userConfig.searchEngine = JSON.parse(cfg.search_engine_json)
   }
-  return manifestFromRows(groups, (items.results ?? []).map(mapItem), userConfig)
+  const mappedItems = (items.results ?? []).map(mapItem)
+  // 导出必须带上 R2 里的图标/壁纸文件，否则导回本地版一样裂图。
+  const referenced = new Set<string>()
+  for (const item of mappedItems) {
+    const src = String((item.icon as { src?: string } | undefined)?.src ?? '')
+    if (src.startsWith('/uploads/'))
+      referenced.add(src.slice(1))
+  }
+  const panel = userConfig?.panel as { backgroundImageSrc?: string } | undefined
+  if (panel?.backgroundImageSrc?.startsWith('/uploads/'))
+    referenced.add(panel.backgroundImageSrc.slice(1))
+  const files: BackupFileEntry[] = []
+  const fileMetas: Array<Record<string, unknown>> = []
+  for (const key of referenced) {
+    if (key.includes('..'))
+      continue
+    const object = await env.BUCKET.get(key)
+    if (!object)
+      continue
+    const bytes = new Uint8Array(await object.arrayBuffer())
+    files.push({ key, bytes })
+    fileMetas.push({
+      zipPath: key,
+      publicUrl: `/${key}`,
+      fileName: key.slice(key.lastIndexOf('/') + 1),
+      ext: key.slice(key.lastIndexOf('.')).toLowerCase(),
+      fileType: panel?.backgroundImageSrc === `/${key}` ? 'wallpaper' : 'icon',
+    })
+  }
+  return { manifest: manifestFromRows(groups, mappedItems, userConfig, fileMetas), files }
 }
 
-async function applyManifest(env: Env, userId: number, manifest: Record<string, unknown>, mode: 'append' | 'overwrite', importIcons: boolean, importStyle: boolean) {
+interface BackupFileEntry {
+  key: string
+  bytes: Uint8Array
+}
+
+const BACKUP_FILE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico'])
+
+function backupFileContentType(key: string) {
+  const ext = key.slice(key.lastIndexOf('.')).toLowerCase()
+  if (ext === '.svg')
+    return 'image/svg+xml; charset=utf-8'
+  if (ext === '.png')
+    return 'image/png'
+  if (ext === '.jpg' || ext === '.jpeg')
+    return 'image/jpeg'
+  if (ext === '.gif')
+    return 'image/gif'
+  if (ext === '.webp')
+    return 'image/webp'
+  if (ext === '.ico')
+    return 'image/x-icon'
+  return 'application/octet-stream'
+}
+
+// 备份 zip 里的图标/壁纸文件在 uploads/... 下，与库里 /uploads/... 地址一一对应。
+// 导入必须把它们同步进 R2，否则条目在、图标 404（2026-12-12 实测 65 个裂图）。
+function collectBackupFiles(entries: Record<string, Uint8Array>): BackupFileEntry[] {
+  const files: BackupFileEntry[] = []
+  for (const [name, bytes] of Object.entries(entries)) {
+    const key = name.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\//, '')
+    if (!key.startsWith('uploads/') || key.includes('..') || key.endsWith('/'))
+      continue
+    const ext = key.slice(key.lastIndexOf('.')).toLowerCase()
+    if (!BACKUP_FILE_EXTS.has(ext))
+      continue
+    const limit = ext === '.svg' ? 1024 * 1024 : 10 * 1024 * 1024
+    if (bytes.length === 0 || bytes.length > limit)
+      continue
+    if (ext === '.svg') {
+      const text = new TextDecoder().decode(bytes).toLowerCase()
+      if (!text.includes('<svg') || text.includes('<script') || text.includes('javascript:'))
+        continue
+    }
+    files.push({ key, bytes })
+    if (files.length >= 2000)
+      break
+  }
+  return files
+}
+
+async function uploadBackupFiles(env: Env, files: BackupFileEntry[]) {
+  let uploaded = 0
+  for (let i = 0; i < files.length; i += 10) {
+    const chunk = files.slice(i, i + 10)
+    const results = await Promise.allSettled(chunk.map(file =>
+      env.BUCKET.put(file.key, file.bytes, { httpMetadata: { contentType: backupFileContentType(file.key) } }),
+    ))
+    uploaded += results.filter(result => result.status === 'fulfilled').length
+  }
+  return uploaded
+}
+
+// 导入后自动清旧：软删除残留行 + R2 里没人引用的旧图标/壁纸文件。
+// R2 清理是尽力而为，失败不影响导入结果，下次导入继续清。
+async function purgeImportLeftovers(env: Env, userId: number) {
+  await env.DB.prepare('DELETE FROM item_icon WHERE user_id = ? AND deleted_at IS NOT NULL').bind(userId).run()
+  await env.DB.prepare('DELETE FROM item_icon_group WHERE user_id = ? AND deleted_at IS NOT NULL').bind(userId).run()
+  try {
+    const referenced = new Set<string>()
+    const items = await env.DB.prepare(
+      'SELECT icon_json FROM item_icon WHERE deleted_at IS NULL',
+    ).all<{ icon_json: string }>()
+    for (const row of items.results ?? []) {
+      try {
+        const src = String((JSON.parse(row.icon_json || '{}') as { src?: string }).src ?? '')
+        if (src.startsWith('/uploads/'))
+          referenced.add(src.slice(1))
+      }
+      catch { /* ignore broken icon json */ }
+    }
+    const configs = await env.DB.prepare('SELECT panel_json FROM user_config').all<{ panel_json: string }>()
+    for (const row of configs.results ?? []) {
+      for (const match of String(row.panel_json ?? '').matchAll(/"(\/uploads\/[^"]+)"/g))
+        referenced.add(match[1].slice(1))
+    }
+    const fileRows = await env.DB.prepare(
+      'SELECT src FROM file WHERE deleted_at IS NULL',
+    ).all<{ src: string }>()
+    for (const row of fileRows.results ?? []) {
+      if (row.src?.startsWith('/uploads/'))
+        referenced.add(row.src.slice(1))
+    }
+    const orphans: string[] = []
+    let cursor: string | undefined
+    do {
+      const listed = await env.BUCKET.list({ prefix: 'uploads/', cursor, limit: 1000 })
+      for (const object of listed.objects) {
+        if (!referenced.has(object.key))
+          orphans.push(object.key)
+      }
+      cursor = listed.truncated ? listed.cursor : undefined
+    } while (cursor && orphans.length < 300)
+    for (let i = 0; i < Math.min(orphans.length, 300); i += 10) {
+      await Promise.allSettled(orphans.slice(i, i + 10).map(key => env.BUCKET.delete(key)))
+    }
+    if (orphans.length > 0)
+      console.log(`X-Panel import cleanup: removed ${Math.min(orphans.length, 300)} orphan R2 files`)
+  }
+  catch (error) {
+    console.log('X-Panel import cleanup skipped:', error instanceof Error ? error.message : String(error))
+  }
+}
+
+async function applyManifest(env: Env, userId: number, manifest: Record<string, unknown>, mode: 'append' | 'overwrite', importIcons: boolean, importStyle: boolean, files: BackupFileEntry[] = [], waitUntil?: (promise: Promise<unknown>) => void) {
   const icons = Array.isArray(manifest.icons) ? manifest.icons as Record<string, unknown>[] : []
   let stats: { groups: number, items: number, skippedItems: number, error?: string } = { groups: 0, items: 0, skippedItems: 0 }
   if (importIcons) {
@@ -381,6 +557,7 @@ async function applyManifest(env: Env, userId: number, manifest: Record<string, 
     if (stats.error)
       return { ...stats, files: 0, styleRestored: false }
   }
+  const uploadedFiles = files.length > 0 ? await uploadBackupFiles(env, files) : 0
   let styleRestored = false
   const userConfig = manifest.userConfig as { panel?: Record<string, unknown>, searchEngine?: Record<string, unknown> } | undefined
   if (importStyle && userConfig) {
@@ -395,20 +572,27 @@ async function applyManifest(env: Env, userId: number, manifest: Record<string, 
     }
     styleRestored = true
   }
-  return { ...stats, files: 0, styleRestored }
+  if (importIcons) {
+    const cleanup = purgeImportLeftovers(env, userId)
+    if (waitUntil)
+      waitUntil(cleanup)
+    else
+      await cleanup
+  }
+  return { ...stats, files: uploadedFiles, styleRestored }
 }
 
-function parseBackupBytes(bytes: Uint8Array, filename: string) {
+function parseBackupBytes(bytes: Uint8Array, filename: string): { manifest: Record<string, unknown>, files: BackupFileEntry[] } {
   if (bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4B) {
     const entries = unzipSync(bytes)
     const raw = entries['backup.json'] || Object.entries(entries).find(([name]) => name.endsWith('.json') && !name.includes('/'))?.[1]
     if (!raw)
       throw new Error('Backup archive does not contain backup.json')
-    return JSON.parse(strFromU8(raw)) as Record<string, unknown>
+    return { manifest: JSON.parse(strFromU8(raw)) as Record<string, unknown>, files: collectBackupFiles(entries) }
   }
   const asText = new TextDecoder().decode(bytes).trim()
   if (filename.toLowerCase().endsWith('.json') || asText.startsWith('{'))
-    return JSON.parse(asText) as Record<string, unknown>
+    return { manifest: JSON.parse(asText) as Record<string, unknown>, files: [] }
   throw new Error('Invalid ZIP backup archive')
 }
 
@@ -997,10 +1181,13 @@ export function registerPanelRoutes(app: AppHono) {
   })
 
   app.post('/api/panel/backup/export', requireLogin, async (c) => {
-    const manifest = await loadUserBundle(c.env, c.get('user').id)
+    const { manifest, files } = await loadUserBundle(c.env, c.get('user').id)
     if ((c.req.query('format') || '').toLowerCase() === 'json')
       return ok(c, manifest)
-    const zipped = zipSync({ 'backup.json': strToU8(JSON.stringify(manifest, null, 2)) })
+    const entries: Record<string, Uint8Array> = { 'backup.json': strToU8(JSON.stringify(manifest, null, 2)) }
+    for (const file of files)
+      entries[file.key] = file.bytes
+    const zipped = zipSync(entries)
     return c.body(new Blob([zipped]), 200, {
       'content-type': 'application/zip',
       'content-disposition': 'attachment; filename="XPanel-Backup.zip"',
@@ -1021,16 +1208,25 @@ export function registerPanelRoutes(app: AppHono) {
     if (file.size > 32 * 1024 * 1024)
       return errorMsg(c, '备份文件超过 32MB，请缩小后再导入')
     let manifest: Record<string, unknown>
+    let backupFiles: BackupFileEntry[] = []
     try {
       const name = file instanceof File ? file.name : 'backup.zip'
-      manifest = parseBackupBytes(new Uint8Array(await file.arrayBuffer()), name)
+      const parsed = parseBackupBytes(new Uint8Array(await file.arrayBuffer()), name)
+      manifest = parsed.manifest
+      backupFiles = parsed.files
     }
     catch (error) {
       return errorParam(c, error instanceof Error ? error.message : 'Invalid ZIP backup archive')
     }
     if (String(manifest.format ?? '') !== 'x-panel-backup' && !String(manifest.appName ?? ''))
       return errorParam(c, 'Unrecognized backup format')
-    const result = await applyManifest(c.env, c.get('user').id, manifest, mode, importIcons, importStyle)
+    let waitUntil: ((promise: Promise<unknown>) => void) | undefined
+    try {
+      const ctx = c.executionCtx
+      waitUntil = promise => ctx.waitUntil(promise)
+    }
+    catch { /* no execution context (tests): cleanup runs inline */ }
+    const result = await applyManifest(c.env, c.get('user').id, manifest, mode, importIcons, importStyle, backupFiles, waitUntil)
     if (result.error)
       return errorMsg(c, result.error)
     return ok(c, result)
