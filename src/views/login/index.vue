@@ -459,8 +459,8 @@ onMounted(() => {
         <div class="sp-login-mark" aria-hidden="true">
           <svg viewBox="0 0 512 512" width="46" height="46" fill="none" class="sp-login-logo-img">
             <rect width="512" height="512" rx="100" fill="#1f2a44"/>
-            <rect x="246.5" y="74.5" width="19" height="363" fill="#ffffff" transform="rotate(40 256 256)"/>
-            <polygon points="131,115 206,115 381,396 306,396" fill="#14a38b"/>
+            <polygon points="202,174 223,178 182,402 160,398" fill="#ffffff"/>
+            <path d="M106 168 L140 140 H409 L401 186 H350 V338 Q350 372 386 372 H398 L392 398 H340 Q300 398 300 350 V186 H125 Z" fill="#14a38b"/>
           </svg>
         </div>
         <h1 class="sp-login-title">
