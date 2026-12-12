@@ -4,7 +4,7 @@ import { NButton, NModal, useMessage } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import type { UpdateCheckResult } from '@/api/system/about'
 import { applyUpdate, checkUpdate, get as getAboutInfo } from '@/api/system/about'
-import { useAppStore, useAuthStore } from '@/store'
+import { useAppStore, useAuthStore, usePanelState } from '@/store'
 import { PANEL_SLOGAN_MAX_LENGTH, sanitizeSloganText } from '@/utils/slogan'
 import srcGithub from '@/assets/about_image/github.png'
 
@@ -21,6 +21,8 @@ const authStore = useAuthStore()
 const effectivePanelSlogan = computed(() =>
   sanitizeSloganText(appStore.panelSlogan, PANEL_SLOGAN_MAX_LENGTH) || t('apps.about.slogan'),
 )
+const panelState = usePanelState()
+const effectiveBrandName = computed(() => panelState.panelConfig.logoText?.trim() || 'X-Panel')
 
 const versionName = ref('2.52')
 const runtimeEnv = ref('')
@@ -255,7 +257,7 @@ onUnmounted(() => {
         </svg>
       </div>
       <h2 class="sp-about-name">
-        X-Panel
+        {{ effectiveBrandName }}
       </h2>
       <p class="sp-about-slogan">
         {{ effectivePanelSlogan }}
