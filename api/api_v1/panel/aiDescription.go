@@ -161,7 +161,7 @@ func callOpenAI(config AIConfig, prompt string) (string, error) {
 	aiReq := OpenAIChatRequest{
 		Model:     config.Model,
 		Stream:    false,
-		MaxTokens: 60,
+		MaxTokens: 120,
 		Messages: []OpenAIChatMessage{
 			{Role: "user", Content: prompt},
 		},
@@ -222,7 +222,7 @@ func callGemini(config AIConfig, prompt string) (string, error) {
 	}
 
 	gemReq := GeminiRequest{
-		GenerationConfig: &GeminiGenerationConfig{MaxOutputTokens: 60},
+		GenerationConfig: &GeminiGenerationConfig{MaxOutputTokens: 120},
 		Contents: []GeminiContent{
 			{Parts: []GeminiPart{{Text: prompt}}},
 		},
@@ -280,7 +280,7 @@ func callWorkersAI(config AIConfig, prompt string) (string, error) {
 	// BaseURL 格式: https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}
 	// APIKey 是 Cloudflare API Token
 	aiReq := WorkersAIRequest{
-		MaxTokens: 60,
+		MaxTokens: 120,
 		Messages: []OpenAIChatMessage{
 			{Role: "user", Content: prompt},
 		},
@@ -332,7 +332,7 @@ func callWorkersAI(config AIConfig, prompt string) (string, error) {
 }
 
 // normalizeDescription 把 AI 返回规范化到 25 字以内：跳过开场白行（“以下是…”、
-// 以冒号结尾的引导行），取第一行有效内容，去首尾引号与空白，超长按 rune 截断。
+// 以冒号结尾的引导行），取第一行有效内容，去首尾引号与空白；超长按标点收尾，不截半截话。
 func normalizeDescription(s string) string {
 	for _, line := range strings.Split(s, "\n") {
 		line = strings.TrimSpace(line)
@@ -349,9 +349,30 @@ func normalizeDescription(s string) string {
 		}
 		runes := []rune(line)
 		if len(runes) > 25 {
-			line = string(runes[:25])
+			// 超长时按标点收尾，不硬截半截话：优先在 25 字内最后一个句读处断，
+			// 其次逗号处断（保留至少 10 字），都没有才硬截并去掉尾部虚词。
+			cut := -1
+			for i := 24; i >= 10; i-- {
+				if strings.ContainsRune("。！？；", runes[i]) {
+					cut = i
+					break
+				}
+			}
+			if cut < 0 {
+				for i := 24; i >= 10; i-- {
+					if strings.ContainsRune("，、", runes[i]) {
+						cut = i
+						break
+					}
+				}
+			}
+			if cut >= 0 {
+				line = string(runes[:cut])
+			} else {
+				line = strings.TrimRight(string(runes[:25]), "的了和与及让把被在为、，：；")
+			}
 		}
-		return strings.TrimSpace(line)
+		return strings.TrimSpace(strings.TrimRight(line, "。！？；，、"))
 	}
 	return ""
 }
@@ -378,7 +399,7 @@ func (i *ItemIcon) GenerateDescription(c *gin.Context) {
 	}
 
 	// 构造 AI 提示词：25 字以内，只输出描述本身（不要解释、不要加引号、不要加多余文字）
-	prompt := fmt.Sprintf("请为以下网站生成一段简短的中文描述（25字以内，只输出描述本身，不要解释、不要加引号、不要加多余文字）：\n网址：%s\n标题：%s", req.URL, req.Title)
+	prompt := fmt.Sprintf("请为以下网站生成一句简短的中文描述（15到20字，必须是完整的一句话，不要半截话，只输出描述本身，不要解释、不要加引号、不要加多余文字）：\n网址：%s\n标题：%s", req.URL, req.Title)
 
 	// 获取 AI 配置并调用
 	config := getAIConfig(c)
@@ -444,7 +465,7 @@ func (i *ItemIcon) BatchGenerateDescriptions(c *gin.Context) {
 			continue
 		}
 
-		prompt := fmt.Sprintf("请为以下网站生成一段简短的中文描述（25字以内，只输出描述本身，不要解释、不要加引号、不要加多余文字）：\n网址：%s\n标题：%s", item.Url, item.Title)
+		prompt := fmt.Sprintf("请为以下网站生成一句简短的中文描述（15到20字，必须是完整的一句话，不要半截话，只输出描述本身，不要解释、不要加引号、不要加多余文字）：\n网址：%s\n标题：%s", item.Url, item.Title)
 		description, err := callAI(config, prompt)
 		if err != nil {
 			result.Failed++
