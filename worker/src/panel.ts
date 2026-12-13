@@ -665,7 +665,7 @@ async function callOpenAI(config: AIConfig, prompt: string): Promise<string> {
     resp = await fetch(`${base}/chat/completions`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ model: config.model, messages: [{ role: 'user', content: prompt }], stream: false, max_tokens: 60 }),
+      body: JSON.stringify({ model: config.model, messages: [{ role: 'user', content: prompt }], stream: false, max_tokens: 120 }),
       signal: AbortSignal.timeout(AI_TIMEOUT_MS),
     })
   }
@@ -712,11 +712,11 @@ async function callWorkersAI(config: AIConfig, prompt: string): Promise<string> 
   // Gemma 4 是推理模型，默认开启思考（thinking），首 call 很容易超过 30 秒
   // 超时（2026-12-10 实测：The operation was aborted due to timeout）。
   // 按 Cloudflare 文档关掉思考，只让它直接给答案；描述只要 25 字以内，
-  // max_tokens 60 足够，也能避免模型啰嗦拖时间。只对 gemma-4 加这个参数，
+  // max_tokens 120 给足完整句空间，超长由 normalizeDescription 按标点收尾。只对 gemma-4 加这个参数，
   // 其他模型不受影响。
   const requestBody: Record<string, unknown> = {
     messages: [{ role: 'user', content: prompt }],
-    max_tokens: 60,
+    max_tokens: 120,
   }
   if (url.includes('gemma-4'))
     requestBody.chat_template_kwargs = { enable_thinking: false }
@@ -770,9 +770,22 @@ function normalizeDescription(s: string): string {
     if (colon > 0 && (line.startsWith('描述') || line.startsWith('网站描述')))
       line = line.slice(colon + 1).trim()
     const chars = Array.from(line)
-    if (chars.length > 25)
-      line = chars.slice(0, 25).join('')
-    return line.trim()
+    if (chars.length > 25) {
+      // 超长按标点收尾，不硬截半截话
+      let cut = -1
+      for (let i = 24; i >= 10; i--) {
+        if ('。！？；'.includes(chars[i])) { cut = i; break }
+      }
+      if (cut < 0) {
+        for (let i = 24; i >= 10; i--) {
+          if ('，、'.includes(chars[i])) { cut = i; break }
+        }
+      }
+      line = cut >= 0
+        ? chars.slice(0, cut).join('')
+        : chars.slice(0, 25).join('').replace(/[的了和与及让把被在为、，：；]+$/, '')
+    }
+    return line.trim().replace(/[。！？；，、]+$/, '')
   }
   return ''
 }
@@ -1079,7 +1092,7 @@ export function registerPanelRoutes(app: AppHono) {
     const title = String(body.title ?? '').trim()
     if (!url && !title)
       return errorParam(c, '网址和标题不能都为空')
-    const prompt = `请为以下网站生成一段简短的中文描述（25字以内，只输出描述本身，不要解释、不要加引号、不要加多余文字）：\n网址：${url}\n标题：${title}`
+    const prompt = `请为以下网站生成一句简短的中文描述（15到20字，必须是完整的一句话，不要半截话，只输出描述本身，不要解释、不要加引号、不要加多余文字）：\n网址：${url}\n标题：${title}`
     const config = await getAIConfig(c.env, c.get('user').id)
     try {
       const raw = await callAI(config, prompt)
