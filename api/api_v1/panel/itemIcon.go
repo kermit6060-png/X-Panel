@@ -257,6 +257,17 @@ func defaultIconScale(userId uint) int {
 	return scale
 }
 
+// normalizeURLForDup 查重归一化：去协议、www.、尾斜杠，主机小写。
+// https://www.baidu.com 与 http://baidu.com/ 视为同一站。
+func normalizeURLForDup(raw string) string {
+	u := strings.TrimSpace(strings.ToLower(raw))
+	u = strings.TrimPrefix(u, "https://")
+	u = strings.TrimPrefix(u, "http://")
+	u = strings.TrimPrefix(u, "www.")
+	u = strings.TrimSuffix(u, "/")
+	return u
+}
+
 func (a *ItemIcon) Edit(c *gin.Context) {
 	userInfo, _ := base.GetCurrentUserInfo(c)
 	req := models.ItemIcon{}
@@ -349,19 +360,21 @@ func (a *ItemIcon) Edit(c *gin.Context) {
 				return err
 			}
 			if len(sameTypeGroupIDs) > 0 {
-				var existItem models.ItemIcon
-				checkDb := tx.Model(&models.ItemIcon{}).
-					Where("url = ? AND user_id = ? AND item_icon_group_id IN ?", req.Url, req.UserId, sameTypeGroupIDs)
+				var candidates []models.ItemIcon
+				checkDb := tx.Model(&models.ItemIcon{}).Select("id, title, url").
+					Where("user_id = ? AND item_icon_group_id IN ?", req.UserId, sameTypeGroupIDs)
 				if req.ID != 0 {
 					checkDb = checkDb.Where("id != ?", req.ID)
 				}
-				findErr := checkDb.First(&existItem).Error
-				if findErr == nil {
-					duplicateHint = existItem.Title
-					return errors.New("duplicate url")
+				if err := checkDb.Find(&candidates).Error; err != nil {
+					return err
 				}
-				if !errors.Is(findErr, gorm.ErrRecordNotFound) {
-					return findErr
+				want := normalizeURLForDup(req.Url)
+				for _, cand := range candidates {
+					if normalizeURLForDup(cand.Url) == want {
+						duplicateHint = cand.Title
+						return errors.New("duplicate url")
+					}
 				}
 			}
 		}

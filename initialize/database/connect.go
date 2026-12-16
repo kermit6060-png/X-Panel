@@ -205,6 +205,7 @@ func CreateDatabase(driver string, db *gorm.DB) error {
 		&models.ModuleConfig{},
 		&models.Notice{},
 		&models.ApiKey{},
+		&models.ItemEmbedding{},
 	)
 	if err != nil {
 		return err
