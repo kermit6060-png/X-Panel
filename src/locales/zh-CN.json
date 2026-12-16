@@ -118,6 +118,8 @@
       "globalRadius": "全局圆角",
       "globalRadiusEnabled": "启用全局圆角",
       "globalRadiusHint": "开启后全站按钮、卡片、输入框、弹窗与图标容器统一跟随此圆角",
+      "iconDefaultScale": "图标大小",
+      "iconDefaultScaleHint": "全站图标统一大小（-20 到 20），保存后全部现有图标一起变，新建站点也按这个来。",
       "globalRadiusPx": "圆角大小",
       "groupGap": "分组间距",
       "headerToTopbarGap": "标题下边距",
@@ -193,7 +195,8 @@
       "fontSizeLabel": "字体大小",
       "colorLabel": "颜色",
       "colorAuto": "默认自动",
-      "boldLabel": "加粗"
+      "boldLabel": "加粗",
+      "iconScaleApplyFailed": "图标大小应用失败"
     },
     "browserExtension": {
       "appName": "浏览器插件",
@@ -367,6 +370,34 @@
         "dark": "深色 ",
         "light": "浅色 "
       }
+    },
+    "apiKeys": {
+      "appName": "个人 API Key",
+      "desc": "给外部智能体或脚本用的钥匙：带上它就能调面板接口管书签和分组，不用登录。只读档只能查，读写档能增删改；账号、系统设置、备份等接口一律不给。",
+      "name": "名称",
+      "namePlaceholder": "比如：joe 智能体",
+      "scope": "权限",
+      "scopeWrite": "读写（能增删改书签和分组）",
+      "scopeRead": "只读（只能查）",
+      "scopeWriteShort": "读写",
+      "scopeReadShort": "只读",
+      "create": "生成钥匙",
+      "createdHint": "钥匙只显示这一次，关掉就再也看不到了，请立刻保存。",
+      "copy": "复制",
+      "copied": "已复制",
+      "copyManually": "复制失败，请手动选中复制",
+      "close": "关闭",
+      "empty": "还没有钥匙，在上面生成一把。",
+      "lastUsed": "最近使用",
+      "neverUsed": "从未使用",
+      "revoke": "吊销",
+      "revokeTitle": "吊销这把钥匙？",
+      "revokeContent": "「{name}」吊销后立刻失效，用它的智能体/脚本将无法再调用。",
+      "revoked": "已吊销",
+      "revokeFailed": "吊销失败",
+      "loadFailed": "加载失败",
+      "createFailed": "生成失败",
+      "nameRequired": "先填名称"
     },
     "aiSettings": {
       "appName": "AI 设置",

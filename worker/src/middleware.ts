@@ -1,6 +1,7 @@
 import type { MiddlewareHandler } from 'hono'
 import type { AppVariables, Env } from './env'
 import { errorByCode, errorCode } from './http'
+import { tryApiKeyAuth } from './apiKeys'
 import { deleteSession, parseSessionValue, readSession } from './session'
 import { findUserById, findUserByToken, getSetting } from './users'
 
@@ -15,6 +16,13 @@ function kv(c: { env: Env }) {
 }
 
 export const requireLogin: Handler = async (c, next) => {
+  const apiKeyResult = await tryApiKeyAuth(c)
+  if (apiKeyResult === 'ok') {
+    await next()
+    return
+  }
+  if (apiKeyResult)
+    return apiKeyResult
   const cToken = c.req.header('token')?.trim() ?? ''
   if (!cToken)
     return errorByCode(c, 1000)
@@ -64,6 +72,13 @@ async function publicUserId(db: Env['DB']) {
 }
 
 export const publicMode: Handler = async (c, next) => {
+  const apiKeyResult = await tryApiKeyAuth(c)
+  if (apiKeyResult === 'ok') {
+    await next()
+    return
+  }
+  if (apiKeyResult)
+    return apiKeyResult
   const cToken = c.req.header('token')?.trim() ?? ''
   if (cToken) {
     const raw = await readSession(kv(c), cToken, c.env.SESSION_SECRET)

@@ -4,7 +4,9 @@
 <div align="center">
 
 
-# X-Panel
+# π-Panel（Cloudflare 部署版）
+
+> π-Panel 是 X-Panel 的 Cloudflare Workers 部署版：同一套面板，跑在 Cloudflare 上（Workers + D1 + KV + R2），无需自有服务器。本地/Docker 版叫 X-Panel，见 main 分支。
 
 [![GitHub Release](https://img.shields.io/github/v/release/kermit6060-png/X-Panel?color=0F766E&label=Release)](https://github.com/kermit6060-png/X-Panel/releases)
 [![GitHub](https://img.shields.io/badge/GitHub-X--Panel-242424?logo=github)](https://github.com/kermit6060-png/X-Panel)

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { batchScale } from '@/api/panel/itemIcon'
 import type { UploadFileInfo } from 'naive-ui'
 import { NButton, NColorPicker, NGrid, NGridItem, NInput, NInputGroup, NPopconfirm, NSelect, NSpin, NSwitch, NUpload, NUploadDragger, useMessage } from 'naive-ui'
 import SliderStepperRow from './SliderStepperRow.vue'
@@ -87,6 +88,34 @@ function handleUpdateGlobalRadiusPx(val: number | number[] | null) {
   if (typeof num !== 'number' || !Number.isFinite(num))
     return
   panelState.panelConfig.globalRadiusPx = Math.max(0, Math.min(30, Math.round(num)))
+}
+
+const currentIconDefaultScale = computed(() => {
+  const raw = Number(panelState.panelConfig.iconDefaultScale)
+  if (!Number.isFinite(raw))
+    return 0
+  return Math.max(-20, Math.min(20, Math.round(raw)))
+})
+
+let iconScaleTimer: ReturnType<typeof setTimeout> | null = null
+function handleUpdateIconDefaultScale(val: number | number[] | null) {
+  const num = Array.isArray(val) ? val[0] : val
+  if (typeof num !== 'number' || !Number.isFinite(num))
+    return
+  const scale = Math.max(-20, Math.min(20, Math.round(num)))
+  panelState.panelConfig.iconDefaultScale = scale
+  // 图标大小全站统一：停手后把全部现有图标一起改，并通知首页刷新
+  if (iconScaleTimer)
+    clearTimeout(iconScaleTimer)
+  iconScaleTimer = setTimeout(async () => {
+    try {
+      await batchScale(scale)
+      window.dispatchEvent(new CustomEvent('xpanel:items-changed'))
+    }
+    catch {
+      ms.error(t('apps.baseSettings.iconScaleApplyFailed'))
+    }
+  }, 600)
 }
 
 const currentBackgroundBlur = computed(() => {
@@ -574,6 +603,7 @@ onBeforeUnmount(() => {
             @update:value="handleUpdateGlobalRadiusPx"
           />
         </div>
+
       </div>
 
       <!-- 统一控件背景色透明度 -->
@@ -1095,6 +1125,21 @@ onBeforeUnmount(() => {
           unit="px"
           @update:value="(v: number) => handleSpacingChange(item.key, v)"
         />
+      </div>
+
+      <div class="sp-radius-controls mt-3">
+        <SliderStepperRow
+          :label="$t('apps.baseSettings.iconDefaultScale')"
+          :value="currentIconDefaultScale"
+          :min="-20"
+          :max="20"
+          :step="1"
+          unit="px"
+          @update:value="handleUpdateIconDefaultScale"
+        />
+        <div class="sp-row-hint">
+          {{ $t('apps.baseSettings.iconDefaultScaleHint') }}
+        </div>
       </div>
     </section>
 

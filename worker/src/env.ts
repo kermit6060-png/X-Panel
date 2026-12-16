@@ -36,10 +36,12 @@ export interface AppVariables {
   user: UserRow
   cToken: string
   visitMode: number
+  apiKeyId?: number
+  apiKeyScope?: string
 }
 
-export const VERSION_NAME = '2.52'
-export const VERSION_CODE = 252
+export const VERSION_NAME = '2.53'
+export const VERSION_CODE = 253
 
 export const MODE1 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
 export const MODE2 = 'abcdefghijklmnopqrstuvwxyz0123456789'

@@ -118,6 +118,8 @@
       "globalRadius": "Global Border Radius",
       "globalRadiusEnabled": "Enable global border radius",
       "globalRadiusHint": "When enabled, all buttons, cards, inputs, modals, and icon tiles adapt to this radius",
+      "iconDefaultScale": "Icon size",
+      "iconDefaultScaleHint": "Uniform icon size for the whole panel (-20 to 20). Applies to all existing icons and new sites.",
       "globalRadiusPx": "Radius size",
       "groupGap": "Group gap",
       "headerToTopbarGap": "Title bottom margin",
@@ -193,7 +195,8 @@
       "fontSizeLabel": "Font size",
       "colorLabel": "Color",
       "colorAuto": "Auto",
-      "boldLabel": "Bold"
+      "boldLabel": "Bold",
+      "iconScaleApplyFailed": "Failed to apply icon size"
     },
     "browserExtension": {
       "appName": "Browser Extension",
@@ -367,6 +370,34 @@
         "dark": "Dark ",
         "light": "Light "
       }
+    },
+    "apiKeys": {
+      "appName": "Personal API Keys",
+      "desc": "Keys for external agents or scripts to manage bookmarks and groups via the panel API without logging in. Read keys can only query; write keys can create, edit and delete. Account, system and backup endpoints are never exposed.",
+      "name": "Name",
+      "namePlaceholder": "e.g. my agent",
+      "scope": "Scope",
+      "scopeWrite": "Read & write (manage bookmarks and groups)",
+      "scopeRead": "Read only",
+      "scopeWriteShort": "Write",
+      "scopeReadShort": "Read",
+      "create": "Create key",
+      "createdHint": "This key is shown only once. Save it now.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyManually": "Copy failed, please copy manually",
+      "close": "Close",
+      "empty": "No keys yet. Create one above.",
+      "lastUsed": "Last used",
+      "neverUsed": "Never",
+      "revoke": "Revoke",
+      "revokeTitle": "Revoke this key?",
+      "revokeContent": "\"{name}\" will stop working immediately.",
+      "revoked": "Revoked",
+      "revokeFailed": "Revoke failed",
+      "loadFailed": "Load failed",
+      "createFailed": "Create failed",
+      "nameRequired": "Name is required"
     },
     "aiSettings": {
       "appName": "AI Settings",

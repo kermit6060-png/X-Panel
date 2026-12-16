@@ -40,6 +40,20 @@ export function deletes<T>(ids: number[]) {
   })
 }
 
+export function moveBatch<T>(ids: number[], itemIconGroupId: number) {
+  return post<T>({
+    url: '/panel/itemIcon/moveBatch',
+    data: { ids, itemIconGroupId },
+  })
+}
+
+export function batchScale<T>(scale: number) {
+  return post<T>({
+    url: '/panel/itemIcon/batchScale',
+    data: { scale },
+  })
+}
+
 export function saveSort<T>(data: Panel.ItemIconSortRequest) {
   return post<T>({
     url: '/panel/itemIcon/saveSort',
@@ -154,6 +168,13 @@ export function generateDescription<T>(data: { url: string; title: string }) {
   return post<T>({
     url: '/panel/item/generateDescription',
     data,
+  })
+}
+
+export function classifyItem<T>(url: string, title?: string, description?: string) {
+  return post<T>({
+    url: '/panel/item/classify',
+    data: { url, title: title || '', description: description || '' },
   })
 }
 

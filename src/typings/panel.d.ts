@@ -141,6 +141,7 @@ declare namespace Panel {
         iconTextColor?: string
         iconTextInfoHideDescription?: boolean
         iconTextIconHideTitle?: boolean
+        iconDefaultScale?: number
         logoText?: string
         logoImageSrc?: string
         topHeaderShow?: boolean

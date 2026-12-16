@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import type { AppVariables, Env } from './env'
 import { VERSION_NAME } from './env'
 import { asNumber, errorByCode, errorCode, errorMsg, errorParam, ok, okList, readJson } from './http'
+import { ensureApiKeyTable, generateApiKey, hashApiKey } from './apiKeys'
 import { publicMode, requireLogin } from './middleware'
 
 type AppHono = import('hono').Hono<{ Bindings: Env, Variables: AppVariables }>
@@ -607,7 +608,7 @@ interface AIConfig {
 // 默认 OpenAI 兼容、指向 VM206 FREE 网关（局域网地址，Worker 访问不到，见 callOpenAI 的提示）。
 async function getAIConfig(env: Env, userId: number): Promise<AIConfig> {
   const config: AIConfig = {
-    provider: 'openai',
+    provider: 'workers-ai',
     apiKey: '',
     baseUrl: 'http://192.168.1.60:3001/v1',
     model: 'auto',
@@ -653,7 +654,7 @@ function isPrivateUrl(raw: string): boolean {
 
 const AI_TIMEOUT_MS = 30000
 
-async function callOpenAI(config: AIConfig, prompt: string): Promise<string> {
+async function callOpenAI(config: AIConfig, prompt: string, maxTokens = 120): Promise<string> {
   const base = (config.baseUrl || 'http://192.168.1.60:3001/v1').replace(/\/$/, '')
   if (isPrivateUrl(base))
     throw new Error('Worker 无法访问局域网地址，请在 AI 设置里改用 Cloudflare Workers AI')
@@ -665,7 +666,7 @@ async function callOpenAI(config: AIConfig, prompt: string): Promise<string> {
     resp = await fetch(`${base}/chat/completions`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ model: config.model, messages: [{ role: 'user', content: prompt }], stream: false, max_tokens: 120 }),
+      body: JSON.stringify({ model: config.model, messages: [{ role: 'user', content: prompt }], stream: false, max_tokens: maxTokens }),
       signal: AbortSignal.timeout(AI_TIMEOUT_MS),
     })
   }
@@ -674,14 +675,14 @@ async function callOpenAI(config: AIConfig, prompt: string): Promise<string> {
   }
   if (!resp.ok)
     throw new Error(`AI 服务返回错误: ${resp.status}`)
-  const data = await resp.json() as { choices?: Array<{ message?: { content?: string } }> }
-  const content = data.choices?.[0]?.message?.content?.trim() ?? ''
+  const data = await resp.json() as { choices?: Array<{ message?: { content?: string, reasoning_content?: string } }> }
+  const content = data.choices?.[0]?.message?.content?.trim() || data.choices?.[0]?.message?.reasoning_content?.trim() || ''
   if (!content)
     throw new Error('AI 未返回描述')
   return content
 }
 
-async function callGemini(config: AIConfig, prompt: string): Promise<string> {
+async function callGemini(config: AIConfig, prompt: string, maxTokens = 120): Promise<string> {
   const model = config.model || 'gemini-2.0-flash'
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(config.apiKey)}`
   let resp: Response
@@ -689,7 +690,7 @@ async function callGemini(config: AIConfig, prompt: string): Promise<string> {
     resp = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 60 } }),
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: maxTokens } }),
       signal: AbortSignal.timeout(AI_TIMEOUT_MS),
     })
   }
@@ -705,7 +706,7 @@ async function callGemini(config: AIConfig, prompt: string): Promise<string> {
   return text
 }
 
-async function callWorkersAI(config: AIConfig, prompt: string): Promise<string> {
+async function callWorkersAI(config: AIConfig, prompt: string, maxTokens = 120): Promise<string> {
   const url = config.baseUrl
   if (!url)
     throw new Error('请配置 Workers AI 的 BaseURL (格式: https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model})')
@@ -716,7 +717,7 @@ async function callWorkersAI(config: AIConfig, prompt: string): Promise<string> 
   // 其他模型不受影响。
   const requestBody: Record<string, unknown> = {
     messages: [{ role: 'user', content: prompt }],
-    max_tokens: 120,
+    max_tokens: maxTokens,
   }
   if (url.includes('gemma-4'))
     requestBody.chat_template_kwargs = { enable_thinking: false }
@@ -790,15 +791,128 @@ function normalizeDescription(s: string): string {
   return ''
 }
 
-async function callAI(config: AIConfig, prompt: string): Promise<string> {
+async function callAI(config: AIConfig, prompt: string, maxTokens = 120): Promise<string> {
   switch (config.provider) {
     case 'gemini':
-      return callGemini(config, prompt)
+      return callGemini(config, prompt, maxTokens)
     case 'workers-ai':
-      return callWorkersAI(config, prompt)
+      return callWorkersAI(config, prompt, maxTokens)
     default:
-      return callOpenAI(config, prompt)
+      return callOpenAI(config, prompt, maxTokens)
   }
+}
+
+// 图标默认大小：读用户面板配置 iconDefaultScale（-20..20），新建站点未单独调大小时套用
+async function defaultIconScale(env: Env, userId: number): Promise<number> {
+  const row = await env.DB.prepare('SELECT panel_json FROM user_config WHERE user_id = ?').bind(userId).first<{ panel_json: string }>()
+  if (!row?.panel_json)
+    return 0
+  try {
+    const panel = JSON.parse(row.panel_json) as Record<string, unknown>
+    const raw = Number(panel.iconDefaultScale)
+    if (!Number.isFinite(raw))
+      return 0
+    return Math.max(-20, Math.min(20, Math.round(raw)))
+  }
+  catch {
+    return 0
+  }
+}
+
+async function applyDefaultIconScale(env: Env, userId: number, body: Record<string, unknown>) {
+  const icon = (body.icon && typeof body.icon === 'object' ? body.icon : {}) as Record<string, unknown>
+  if (asNumber(icon.scale) !== 0)
+    return
+  const def = await defaultIconScale(env, userId)
+  if (def !== 0)
+    body.icon = { ...icon, scale: def }
+}
+
+// AI 归类：抓页面标题/描述给 AI 参考，抓不到不报错
+async function fetchPageHints(rawUrl: string): Promise<{ title: string, desc: string }> {
+  try {
+    const parsed = new URL(rawUrl)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
+      return { title: '', desc: '' }
+    const resp = await fetch(rawUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Pi-Panel/2.5)' },
+      signal: AbortSignal.timeout(8000),
+      redirect: 'follow',
+    })
+    const html = (await resp.text()).slice(0, 256 * 1024)
+    const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)
+    const descMatch = html.match(/<meta[^>]+(?:name|property)=["'](?:description|og:description)["'][^>]+content=["']([^"']*)["']/i)
+      || html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+(?:name|property)=["'](?:description|og:description)["']/i)
+    return {
+      title: clip((titleMatch?.[1] ?? '').replace(/<[^>]+>/g, '').trim(), 80),
+      desc: clip((descMatch?.[1] ?? '').trim(), 200),
+    }
+  }
+  catch {
+    return { title: '', desc: '' }
+  }
+}
+
+export function parseClassifyResult(raw: string, groups: Array<{ id: number, title: string }>) {
+  const start = raw.indexOf('{')
+  const end = raw.lastIndexOf('}')
+  if (start < 0 || end <= start) {
+    if (!raw.trim())
+      return null
+    // 无大括号走正则兜底
+    const grab = (key: string) => raw.match(new RegExp(`"${key}"\\s*:\\s*"([^"]*)"`))?.[1] ?? ''
+    const gid = Number(raw.match(/"groupId"\s*:\s*(\d+)/)?.[1] ?? 0)
+    if (!grab('groupTitle') && !gid && !grab('title'))
+      return null
+    const result = { groupId: 0, groupTitle: '', title: grab('title').trim(), description: normalizeDescription(grab('description')) }
+    for (const g of groups) {
+      if (g.id === gid || (grab('groupTitle') && g.title === grab('groupTitle').trim())) {
+        result.groupId = g.id
+        result.groupTitle = g.title
+        break
+      }
+    }
+    return result
+  }
+  let parsed: Record<string, unknown> | null = null
+  const candidate = raw.slice(start, end + 1)
+  const attempts = [candidate, candidate.replace(/,\s*}/g, '}')]
+  let fixed = attempts[1]
+  if ((fixed.match(/"/g) ?? []).length % 2 === 1)
+    fixed += '"'
+  while ((fixed.match(/\{/g) ?? []).length > (fixed.match(/\}/g) ?? []).length)
+    fixed += '}'
+  attempts.push(fixed)
+  for (const a of attempts) {
+    try {
+      parsed = JSON.parse(a) as Record<string, unknown>
+      break
+    }
+    catch { /* 下一级修复 */ }
+  }
+  if (!parsed) {
+    const grab = (key: string) => raw.match(new RegExp(`"${key}"\\s*:\\s*"([^"]*)"`))?.[1] ?? ''
+    const gid = Number(raw.match(/"groupId"\s*:\s*(\d+)/)?.[1] ?? 0)
+    parsed = { groupTitle: grab('groupTitle'), groupId: gid, title: grab('title'), description: grab('description') }
+    if (!parsed.groupTitle && !gid && !parsed.title)
+      return null
+  }
+  const result = {
+    groupId: 0,
+    groupTitle: '',
+    title: String(parsed.title ?? '').trim(),
+    description: normalizeDescription(String(parsed.description ?? '')),
+  }
+  const wantedId = asNumber(parsed.groupId)
+  const wantedTitle = String(parsed.groupTitle ?? '').trim()
+  for (const g of groups) {
+    if (g.id === wantedId || (wantedTitle && g.title === wantedTitle)) {
+      result.groupId = g.id
+      result.groupTitle = g.title
+      break
+    }
+  }
+  return result
 }
 
 export function registerPanelRoutes(app: AppHono) {
@@ -926,6 +1040,7 @@ export function registerPanelRoutes(app: AppHono) {
       const row = await c.env.DB.prepare('SELECT * FROM item_icon WHERE id = ?').bind(asNumber(body.id)).first<Record<string, unknown>>()
       return ok(c, row ? mapItem(row) : {})
     }
+    await applyDefaultIconScale(c.env, userId, body)
     const saved = await insertItem(c.env, userId, groupId, body, 9999)
     if (!saved.ok)
       return errorParam(c, saved.message)
@@ -945,6 +1060,10 @@ export function registerPanelRoutes(app: AppHono) {
     if (body.length > 100)
       return errorParam(c, 'Too many items in one batch (max 100)')
     const userId = c.get('user').id
+    for (const raw of body) {
+      if (raw && typeof raw === 'object')
+        await applyDefaultIconScale(c.env, userId, raw as Record<string, unknown>)
+    }
     const pending: unknown[][] = []
     const groupIds: number[] = []
     let index = 0
@@ -1243,5 +1362,214 @@ export function registerPanelRoutes(app: AppHono) {
     if (result.error)
       return errorMsg(c, result.error)
     return ok(c, result)
+  })
+  // 个人 API Key 管理（仅登录会话；API Key 本身不在白名单内，不能管理钥匙）
+  app.post('/api/panel/apiKeys/list', requireLogin, async (c) => {
+    await ensureApiKeyTable(c.env)
+    const rows = await c.env.DB.prepare(
+      'SELECT id, name, key_prefix, scope, last_used_at, created_at FROM api_key WHERE user_id = ? AND deleted_at IS NULL ORDER BY id DESC',
+    ).bind(c.get('user').id).all<Record<string, unknown>>()
+    const list = (rows.results ?? []).map(r => ({
+      id: asNumber(r.id),
+      name: String(r.name ?? ''),
+      keyPrefix: String(r.key_prefix ?? ''),
+      scope: String(r.scope ?? 'read'),
+      lastUsedAt: r.last_used_at ?? null,
+      createTime: r.created_at,
+    }))
+    return okList(c, list, list.length)
+  })
+
+  app.post('/api/panel/apiKeys/create', requireLogin, async (c) => {
+    const body = await readJson(c)
+    if (!body)
+      return errorParam(c, 'invalid JSON')
+    const name = String(body.name ?? '').trim()
+    const scope = String(body.scope ?? '')
+    if (!name || Array.from(name).length > 64)
+      return errorMsg(c, '名称必填且不超过 64 字')
+    if (scope !== 'read' && scope !== 'write')
+      return errorMsg(c, 'scope 只能是 read 或 write')
+    await ensureApiKeyTable(c.env)
+    const userId = c.get('user').id
+    const countRow = await c.env.DB.prepare(
+      'SELECT COUNT(*) AS n FROM api_key WHERE user_id = ? AND deleted_at IS NULL',
+    ).bind(userId).first<{ n: number }>()
+    if (asNumber(countRow?.n) >= 20)
+      return errorMsg(c, 'API Key 数量已达上限，请先吊销不用的')
+    const plain = generateApiKey()
+    const stamp = nowIso()
+    const inserted = await c.env.DB.prepare(
+      'INSERT INTO api_key (created_at, updated_at, user_id, name, key_hash, key_prefix, scope) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ).bind(stamp, stamp, userId, name, await hashApiKey(plain), plain.slice(0, 12), scope).run()
+    return ok(c, {
+      id: asNumber(inserted.meta?.last_row_id),
+      name,
+      scope,
+      keyPrefix: plain.slice(0, 12),
+      apiKey: plain,
+    })
+  })
+
+  app.post('/api/panel/apiKeys/delete', requireLogin, async (c) => {
+    const body = await readJson(c)
+    if (!body || !asNumber(body.id))
+      return errorParam(c, 'id required')
+    await ensureApiKeyTable(c.env)
+    const res = await c.env.DB.prepare(
+      'UPDATE api_key SET deleted_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL',
+    ).bind(nowIso(), asNumber(body.id), c.get('user').id).run()
+    if ((res.meta?.changes ?? 0) === 0)
+      return errorCode(c, 1202, 'not found')
+    return ok(c)
+  })
+
+  app.get('/api/open/manifest', requireLogin, async (c) => {
+    return ok(c, {
+      name: 'Pi-Panel Open API',
+      version: 1,
+      auth: {
+        header: 'X-Api-Key: xpk_...',
+        alternative: 'Authorization: Bearer xpk_...',
+        scopes: ['read', 'write'],
+      },
+      endpoints: [
+        { method: 'POST', path: '/api/panel/itemIconGroup/getList', scope: 'read', desc: '分组列表' },
+        { method: 'POST', path: '/api/panel/itemIcon/getListWithGroups', scope: 'read', desc: '全部分组与站点' },
+        { method: 'POST', path: '/api/panel/itemIcon/getListByGroupId', scope: 'read', desc: '按分组查站点' },
+        { method: 'POST', path: '/api/panel/itemIcon/edit', scope: 'write', desc: '新增/修改站点（id 为 0 新增）' },
+        { method: 'POST', path: '/api/panel/itemIcon/deletes', scope: 'write', desc: '批量删除站点' },
+        { method: 'POST', path: '/api/panel/itemIcon/moveBatch', scope: 'write', desc: '批量移动站点到分组' },
+        { method: 'POST', path: '/api/panel/itemIcon/batchScale', scope: 'write', desc: '全站图标大小统一设置' },
+        { method: 'POST', path: '/api/panel/itemIcon/addMultiple', scope: 'write', desc: '批量新增站点' },
+        { method: 'POST', path: '/api/panel/itemIconGroup/edit', scope: 'write', desc: '新增/修改分组' },
+        { method: 'POST', path: '/api/panel/itemIconGroup/deletes', scope: 'write', desc: '删除分组' },
+        { method: 'POST', path: '/api/panel/item/classify', scope: 'write', desc: 'AI 归类：网址 -> 分组/站名/描述' },
+        { method: 'POST', path: '/api/panel/item/generateDescription', scope: 'write', desc: 'AI 生成站点描述' },
+      ],
+    })
+  })
+
+  // 多选批量移动
+  app.post('/api/panel/itemIcon/moveBatch', requireLogin, async (c) => {
+    const body = await readJson(c)
+    if (!body)
+      return errorParam(c, 'invalid JSON')
+    const ids = (Array.isArray(body.ids) ? body.ids : []).map(asNumber).filter(id => id > 0)
+    const groupId = asNumber(body.itemIconGroupId)
+    if (ids.length === 0 || !groupId)
+      return errorParam(c, 'ids and itemIconGroupId required')
+    const userId = c.get('user').id
+    if (!await ownedGroup(c.env, userId, groupId))
+      return errorCode(c, 1202, 'not found')
+    const marks = ids.map(() => '?').join(', ')
+    const res = await c.env.DB.prepare(
+      `UPDATE item_icon SET item_icon_group_id = ?, updated_at = ? WHERE user_id = ? AND deleted_at IS NULL AND id IN (${marks})`,
+    ).bind(groupId, nowIso(), userId, ...ids).run()
+    return ok(c, { moved: res.meta?.changes ?? 0 })
+  })
+
+  // 图标大小全站统一：全部现有图标一起改（新建站点由 defaultIconScale 套用同一值）
+  app.post('/api/panel/itemIcon/batchScale', requireLogin, async (c) => {
+    const body = await readJson(c)
+    if (!body)
+      return errorParam(c, 'invalid JSON')
+    let scale = Math.round(asNumber(body.scale))
+    if (!Number.isFinite(scale))
+      scale = 0
+    scale = Math.max(-20, Math.min(20, scale))
+    const userId = c.get('user').id
+    const rows = await c.env.DB.prepare(
+      'SELECT id, icon_json FROM item_icon WHERE user_id = ? AND deleted_at IS NULL',
+    ).bind(userId).all<{ id: number, icon_json: string }>()
+    let updated = 0
+    const stmts = []
+    for (const row of rows.results ?? []) {
+      let icon: Record<string, unknown> = {}
+      try {
+        icon = row.icon_json ? JSON.parse(String(row.icon_json)) : {}
+      }
+      catch {
+        icon = {}
+      }
+      if (asNumber(icon.scale) === scale)
+        continue
+      icon.scale = scale
+      stmts.push(c.env.DB.prepare(
+        'UPDATE item_icon SET icon_json = ?, updated_at = ? WHERE id = ? AND user_id = ?',
+      ).bind(JSON.stringify(icon), nowIso(), row.id, userId))
+      updated++
+    }
+    if (stmts.length > 0)
+      await c.env.DB.batch(stmts)
+    return ok(c, { updated, scale })
+  })
+
+  // AI 归类：网址 -> 建议分组/站名/描述（复用面板 AI 配置）
+  app.post('/api/panel/item/classify', requireLogin, async (c) => {
+    const body = await readJson(c)
+    if (!body)
+      return errorParam(c, 'invalid JSON')
+    let url = String(body.url ?? '').trim()
+    if (!url)
+      return errorParam(c, '网址不能为空')
+    if (!url.startsWith('http://') && !url.startsWith('https://'))
+      url = `https://${url}`
+    const userId = c.get('user').id
+    const groupRows = await c.env.DB.prepare(
+      'SELECT id, title FROM item_icon_group WHERE user_id = ? AND deleted_at IS NULL ORDER BY sort ASC, id ASC',
+    ).bind(userId).all<{ id: number, title: string }>()
+    const groups = (groupRows.results ?? []).map(r => ({ id: asNumber(r.id), title: String(r.title ?? '') }))
+    const hints = await fetchPageHints(url)
+    if (!hints.title)
+      hints.title = String(body.title ?? '').trim()
+    if (!hints.desc)
+      hints.desc = String(body.description ?? '').trim()
+    // 每组带已有站点名作样本，按功能接近程度判断，避免塞进通用组
+    const sampleRows = await c.env.DB.prepare(
+      'SELECT item_icon_group_id AS gid, title FROM item_icon WHERE user_id = ? AND deleted_at IS NULL ORDER BY sort ASC, id ASC',
+    ).bind(userId).all<{ gid: number, title: string }>()
+    const samples = new Map<number, string[]>()
+    for (const r of sampleRows.results ?? []) {
+      const arr = samples.get(asNumber(r.gid)) ?? []
+      if (arr.length < 10)
+        arr.push(String(r.title ?? ''))
+      samples.set(asNumber(r.gid), arr)
+    }
+    const groupLines = groups.map((g) => {
+      const arr = samples.get(g.id) ?? []
+      return `- id=${g.id} 名称=${g.title}` + (arr.length ? `（已有站点：${arr.join('、')}）` : '')
+    }).join('\n')
+    const prompt = `你是导航站的归类助手。根据网址信息，从现有分组里选最合适的一个，并给出站名和一句描述。
+判断规则：
+1. 先看这个站点的核心功能，再对照每组已有站点样本，选功能最接近的一组。
+2. 「网络工具」「常用工具」这类通用组是最后选择：只有当没有任何功能明确的分组适合时才选它。AI 对话、AI 绘图等人工智能站点应进人工智能相关分组，不要进网络工具。
+3. 站名和页面标题是最强信号，网址域名次之。
+只输出一个 JSON 对象，不要解释、不要代码块，格式：
+{"groupId": 数字, "groupTitle": "分组名", "title": "站名", "description": "15到20字的完整中文描述，不要半截话"}
+网址：${url}
+页面标题：${hints.title}
+页面描述：${hints.desc}
+现有分组：
+${groupLines}`
+    const config = await getAIConfig(c.env, userId)
+    try {
+      let result = null
+      for (let attempt = 0; attempt < 2 && !result; attempt++) {
+        const p = attempt === 0 ? prompt : prompt + '\n注意：上次输出无法解析。这次只输出一行 JSON，不要任何解释、不要代码块、不要换行。'
+        const raw = await callAI(config, p, 800)
+        result = parseClassifyResult(raw, groups)
+      }
+      if (!result)
+        return errorMsg(c, 'AI 归类结果无法解析，请重试')
+      if (!result.title)
+        result.title = hints.title
+      if (!result.description && hints.desc)
+        result.description = normalizeDescription(hints.desc)
+      return ok(c, result)
+    }
+    catch (error) {
+      return errorMsg(c, error instanceof Error ? error.message : 'AI 归类失败')
+    }
   })
 }
