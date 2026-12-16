@@ -21,6 +21,10 @@ interface ExtraLink {
   url?: string
 }
 
+export function normalizeUrlForDup(raw: string) {
+  return raw.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '')
+}
+
 function nowIso() {
   return new Date().toISOString()
 }
@@ -597,16 +601,33 @@ function parseBackupBytes(bytes: Uint8Array, filename: string): { manifest: Reco
   throw new Error('Invalid ZIP backup archive')
 }
 
-interface AIConfig {
+export interface AIConfig {
   provider: string
   apiKey: string
   baseUrl: string
   model: string
+  chatProvider?: string
+  chatApiKey?: string
+  chatBaseUrl?: string
+  chatModel?: string
+}
+
+// 对话模型配置：填了对话专用就用它，否则跟随主配置
+export function chatConfigOf(c: AIConfig): AIConfig {
+  if (!c.chatProvider && !c.chatBaseUrl && !c.chatModel)
+    return c
+  return {
+    ...c,
+    provider: c.chatProvider || c.provider,
+    baseUrl: c.chatBaseUrl || c.baseUrl,
+    model: c.chatModel || c.model,
+    apiKey: c.chatApiKey || c.apiKey,
+  }
 }
 
 // AI 配置：与 Go 版 getAIConfig 一致，从 module_config name="aiConfig" 读，
 // 默认 OpenAI 兼容、指向 VM206 FREE 网关（局域网地址，Worker 访问不到，见 callOpenAI 的提示）。
-async function getAIConfig(env: Env, userId: number): Promise<AIConfig> {
+export async function getAIConfig(env: Env, userId: number): Promise<AIConfig> {
   const config: AIConfig = {
     provider: 'workers-ai',
     apiKey: '',
@@ -628,6 +649,10 @@ async function getAIConfig(env: Env, userId: number): Promise<AIConfig> {
       config.baseUrl = saved.baseUrl
     if (typeof saved.model === 'string' && saved.model)
       config.model = saved.model
+    for (const k of ['chatProvider', 'chatApiKey', 'chatBaseUrl', 'chatModel'] as const) {
+      if (typeof saved[k] === 'string')
+        config[k] = saved[k]
+    }
   }
   catch {
     // 配置损坏时用默认配置
@@ -666,7 +691,7 @@ async function callOpenAI(config: AIConfig, prompt: string, maxTokens = 120): Pr
     resp = await fetch(`${base}/chat/completions`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ model: config.model, messages: [{ role: 'user', content: prompt }], stream: false, max_tokens: maxTokens }),
+      body: JSON.stringify({ model: config.model, messages: [{ role: 'user', content: prompt }], stream: false, max_tokens: maxTokens, chat_template_kwargs: { enable_thinking: false }, reasoning_effort: 'low' }),
       signal: AbortSignal.timeout(AI_TIMEOUT_MS),
     })
   }
@@ -791,7 +816,7 @@ function normalizeDescription(s: string): string {
   return ''
 }
 
-async function callAI(config: AIConfig, prompt: string, maxTokens = 120): Promise<string> {
+export async function callAI(config: AIConfig, prompt: string, maxTokens = 120): Promise<string> {
   switch (config.provider) {
     case 'gemini':
       return callGemini(config, prompt, maxTokens)
@@ -1018,9 +1043,11 @@ export function registerPanelRoutes(app: AppHono) {
     if (!url.ok)
       return errorParam(c, 'URL scheme must be http or https')
     if (url.url) {
-      const dup = await c.env.DB.prepare(
-        `SELECT title FROM item_icon WHERE url = ? AND user_id = ? AND deleted_at IS NULL ${asNumber(body.id) ? 'AND id != ?' : ''} LIMIT 1`,
-      ).bind(...(asNumber(body.id) ? [url.url, userId, asNumber(body.id)] : [url.url, userId])).first<{ title: string }>()
+      const rows = await c.env.DB.prepare(
+        `SELECT id, title, url FROM item_icon WHERE user_id = ? AND deleted_at IS NULL ${asNumber(body.id) ? 'AND id != ?' : ''}`,
+      ).bind(...(asNumber(body.id) ? [userId, asNumber(body.id)] : [userId])).all<{ id: number, title: string, url: string }>()
+      const want = normalizeUrlForDup(url.url)
+      const dup = (rows.results ?? []).find(r => normalizeUrlForDup(String(r.url ?? '')) === want)
       if (dup)
         return errorMsg(c, `已有重复链接：[${dup.title}]，请修改！`)
     }

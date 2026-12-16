@@ -10,6 +10,7 @@ import type { RateLimitKV } from './rateLimit'
 import { registerFileRoutes } from './files'
 import { registerIconRoutes } from './icons'
 import { registerPanelRoutes } from './panel'
+import { registerAiChatRoutes } from './aiChat'
 import { deleteSession, parseSessionValue, saveSession } from './session'
 import { findUserById, findUserByToken, findUserByUsername, getSetting, upsertSetting } from './users'
 
@@ -109,6 +110,7 @@ const SECURITY_NOTE = 'Online upgrade is disabled on Cloudflare Workers.'
 
 export function registerRoutes(app: AppHono) {
   registerPanelRoutes(app)
+  registerAiChatRoutes(app)
   registerFileRoutes(app)
   registerIconRoutes(app)
 

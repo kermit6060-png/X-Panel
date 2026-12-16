@@ -165,7 +165,7 @@ describe('panel item generateDescription', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  test('未配 AI 时默认走局域网 FREE 网关，Worker 直接给明确提示、不发起请求', async () => {
+  test('未配 AI 时默认走 Workers AI，无有效返回时报错', async () => {
     const env = createTestEnv()
     const app = createTestApp()
     const token = await adminToken(app, env)
@@ -177,8 +177,7 @@ describe('panel item generateDescription', () => {
       body: { url: 'https://example.com', title: 'Example' },
     })
     expect(res.json.code).toBe(-1)
-    expect(res.json.msg).toContain('局域网')
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(res.json.msg).toContain('Workers AI')
   })
 
   test('未登录时拒绝', async () => {

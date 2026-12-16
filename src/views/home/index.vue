@@ -28,6 +28,7 @@ interface ItemGroup extends Panel.ItemIconGroup {
 }
 
 const AppStarter = defineAsyncComponent(() => import('./components/AppStarter/index.vue'))
+const AiChat = defineAsyncComponent(() => import('@/components/AiChat/index.vue'))
 const EditItem = defineAsyncComponent(() => import('./components/EditItem/index.vue'))
 
 const ms = useMessage()
@@ -5099,6 +5100,7 @@ onUnmounted(() => {
 
     <!-- 系统应用设置中心（桌面端 & 移动端通用，按需异步加载） -->
     <AppStarter v-if="appStarterMounted" v-model:visible="settingModalShow" />
+    <AiChat />
 
     <!-- 回到顶部 -->
     <NBackTop

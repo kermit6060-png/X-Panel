@@ -24,7 +24,7 @@ const effectivePanelSlogan = computed(() =>
 const panelState = usePanelState()
 const effectiveBrandName = computed(() => panelState.panelConfig.logoText?.trim() || 'X-Panel')
 
-const versionName = ref('2.53')
+const versionName = ref('2.54')
 const runtimeEnv = ref('')
 const osRelease = ref('')
 const archLabel = ref('')

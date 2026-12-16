@@ -9,8 +9,8 @@ describe('public system routes', () => {
     const about = await callApi(app, env, '/api/about', { method: 'POST', body: {} })
     expect(about.json.code).toBe(0)
     expect(about.json.data.appName).toBe('X-Panel')
-    expect(about.json.data.versionName).toBe('2.53')
-    expect(about.json.data.versionCode).toBe(253)
+    expect(about.json.data.versionName).toBe('2.54')
+    expect(about.json.data.versionCode).toBe(254)
     expect(about.json.data.canSelfUpdate).toBe(false)
 
     const disclaimer = await callApi(app, env, '/api/openness/getDisclaimer')
