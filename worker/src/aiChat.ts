@@ -415,6 +415,14 @@ export function registerAiChatRoutes(app: AppHono) {
             }
             break
           }
+          if (!call.tool && call.final) {
+            const m = /(web_search|search_sites)[^'"]*['"]([^'"]+)['"]/.exec(String(call.final))
+            if (m) {
+              call.tool = m[1]
+              call.args = { query: m[2] }
+              call.final = ''
+            }
+          }
           if (call.tool) {
             emit({ text: TOOL_LABELS[call.tool] ?? '处理中' })
           const result = await runTool(call.tool, call.args ?? {})
