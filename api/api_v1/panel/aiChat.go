@@ -607,6 +607,9 @@ func (a *ItemIcon) AIChat(c *gin.Context) {
 			result := cc.runTool(call.Tool, call.Args)
 			fmt.Printf("[ai-chat] step=%d tool=%s args=%v result=%.120s\n", step, call.Tool, call.Args, result)
 			fmt.Fprintf(&transcript, "助手：{\"tool\":%q}\n工具结果：%s\n", call.Tool, result)
+			if step >= 2 {
+				transcript.WriteString("（已查到足够信息，下一轮必须输出 final 回答，不要再调工具。）\n")
+			}
 			continue
 		}
 		reply = strings.TrimSpace(call.Final)
