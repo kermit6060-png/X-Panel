@@ -389,8 +389,56 @@ export function registerAiChatRoutes(app: AppHono) {
 
       let reply = ''
       let action: Action | null = null
+      // 确定性意图层：意思明确的办事请求由代码直接处理，不经模型临场决定
+      const lastMsg = String(messages[messages.length - 1]?.content ?? '')
+      let noDesc = 0
+      let noIcon = 0
+      let dupGroups = 0
+      const seenUrl = new Map<string, number>()
+      for (const it of items) {
+        if (!it.description.trim())
+          noDesc++
+        let src = ''
+        try {
+          const ic = JSON.parse(it.iconJson || '{}'); src = ic?.src || ic?.text || ''
+        }
+        catch {}
+        if (!src)
+          noIcon++
+        if (it.url) {
+          const k = normalizeUrlForDup(it.url)
+          const n = (seenUrl.get(k) ?? 0) + 1
+          seenUrl.set(k, n)
+          if (n === 2)
+            dupGroups++
+        }
+      }
+      let intentDone = false
+      if (/(整理|批量处理|批量补|补描述|补全描述)/.test(lastMsg)) {
+        if (noDesc === 0) {
+          reply = `你的 ${items.length} 个收藏描述都齐了，不用补。`
+        }
+        else {
+          reply = `查过了：${items.length} 个收藏里 ${noDesc} 个没描述、${noIcon} 个没图标。我直接开始批量补描述，一批 20 个，点确认就跑，跑完报结果。`
+          action = { type: 'batch_fill' } as Action
+        }
+        intentDone = true
+      }
+      else if (/(全部删|都删了|清空收藏|删光)/.test(lastMsg)) {
+        reply = '批量全删我不做，怕误删。要清的话去设置里操作，或者告诉我具体删哪个，我逐个确认。'
+        intentDone = true
+      }
+      else if (/(多少站|几个分组|一共收藏|收藏了多少)/.test(lastMsg)) {
+        const page = groups.filter(g => g.groupType === 'webpage').length
+        reply = `你一共收藏了 ${items.length} 个站，${groups.length - page} 个网站导航分组、${page} 个网页收藏分组。`
+        intentDone = true
+      }
+      else if (/(重复的站|有没有重复|查重)/.test(lastMsg)) {
+        reply = dupGroups === 0 ? '查过了，没有重复的站。' : `查过了，有 ${dupGroups} 组重复站。说「列出重复」我把它们列出来，你确认后逐个删。`
+        intentDone = true
+      }
       try {
-        for (let step = 0; step < 8; step++) {
+        for (let step = 0; !intentDone && step < 8; step++) {
           const raw = await callAI(chatConfigOf(config), `${transcript}助手：`, 600)
           let call: any = null
           const start = raw.indexOf('{')
