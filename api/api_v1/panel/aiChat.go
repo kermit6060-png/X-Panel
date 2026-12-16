@@ -591,6 +591,14 @@ func (a *ItemIcon) AIChat(c *gin.Context) {
 			}
 			break
 		}
+		// 模型只描述不调工具时，后端替它调：final 里出现“建议用 web_search 查询 'xxx'”就真查
+		if call.Tool == "" && call.Final != "" {
+			if m := regexp.MustCompile(`(web_search|search_sites)[^'"]*['"]([^'"]+)['"]`).FindStringSubmatch(call.Final); m != nil {
+				call.Tool = m[1]
+				call.Args = map[string]any{"query": m[2]}
+				call.Final = ""
+			}
+		}
 		if call.Tool != "" {
 			labels := map[string]string{"stats": "正在统计收藏", "list_groups": "正在看分组", "search_sites": "正在查收藏", "find_duplicates": "正在查重", "check_url": "正在查重", "classify_url": "正在看这个站", "group_items": "正在列分组", "web_search": "正在联网搜索", "health_report": "正在做健康报告", "check_links": "正在检测死链", "fetch_page": "正在抓页面", "similar_to": "正在找相似站"}
 			if lb, ok := labels[call.Tool]; ok {
