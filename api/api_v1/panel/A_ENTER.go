@@ -8,4 +8,5 @@ type ApiPanel struct {
 	IgoutuIcon    IgoutuIcon
 	IconifyIcon   IconifyIcon
 	SiteIcon      SiteIcon
+	ApiKeys       ApiKeys
 }

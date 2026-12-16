@@ -5,7 +5,7 @@ import { NButton, NForm, NFormItem, NInput, NInputGroup, NSelect, useMessage } f
 import { VueDraggable } from 'vue-draggable-plus'
 import IconEditor from './IconEditor.vue'
 import { RoundCardModal, SvgIcon } from '@/components/common'
-import { edit, generateDescription, getSiteFavicon } from '@/api/panel/itemIcon'
+import { classifyItem, edit, generateDescription, getSiteFavicon } from '@/api/panel/itemIcon'
 import { getList as getGroupList } from '@/api/panel/itemIconGroup'
 import { capitalizeFirst, extractDomainParts, extractPrimaryDomainLabel, isSafeNavigationUrl, normalizeNavigationUrl } from '@/utils/cmn'
 import { isApiErrorNotified } from '@/utils/request/apiMessage'
@@ -46,6 +46,7 @@ const ms = useMessage()
 const submitLoading = ref(false)
 const getTitleLoading = ref(false)
 const aiGenerating = ref(false)
+const aiClassifying = ref(false)
 const activeTab = ref<EditModalTab>('link')
 const editorSessionKey = ref(0)
 const itemIconGroupOptions = ref<{ label: string; value: number }[]>([])
@@ -582,6 +583,36 @@ async function handleGenerateDescription() {
   }
 }
 
+async function handleClassify() {
+  const url = (model.value.url || '').trim()
+  if (!url) {
+    ms.warning('请先填写网址')
+    return
+  }
+  aiClassifying.value = true
+  try {
+    const { code, data, msg } = await classifyItem<{ groupId: number, groupTitle: string, title: string, description: string }>(url, model.value.title, model.value.description)
+    if (code === 0 && data) {
+      if (data.groupId)
+        model.value.itemIconGroupId = data.groupId
+      if (data.title)
+        model.value.title = data.title
+      if (data.description)
+        model.value.description = data.description
+      ms.success(data.groupTitle ? `已归类到「${data.groupTitle}」，确认后保存` : '归类完成，确认后保存')
+    }
+    else {
+      ms.error(msg || 'AI 归类失败')
+    }
+  }
+  catch (err: any) {
+    ms.error(err?.message || 'AI 归类失败')
+  }
+  finally {
+    aiClassifying.value = false
+  }
+}
+
 function getGroupListOptions() {
   const seq = ++groupFetchSeq
   getGroupList<Common.ListResponse<Panel.ItemIconGroup[]>>(currentGroupType.value).then(({ data, code, msg }) => {
@@ -790,6 +821,14 @@ watch(() => props.visible, (newValue) => {
                 @click="handleGenerateDescription"
               >
                 AI 生成
+              </NButton>
+              <NButton
+                size="small"
+                :loading="aiClassifying"
+                :disabled="!model.url?.trim()"
+                @click="handleClassify"
+              >
+                AI 归类
               </NButton>
             </div>
           </NFormItem>

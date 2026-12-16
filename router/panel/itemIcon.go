@@ -17,6 +17,8 @@ func InitItemIcon(router *gin.RouterGroup) {
 	{
 		r.POST("/panel/itemIcon/edit", itemIcon.Edit)
 		r.POST("/panel/itemIcon/deletes", itemIcon.Deletes)
+		r.POST("/panel/itemIcon/moveBatch", itemIcon.MoveBatch)
+		r.POST("/panel/itemIcon/batchScale", itemIcon.BatchScale)
 		r.POST("/panel/itemIcon/saveSort", itemIcon.SaveSort)
 		r.POST("/panel/itemIcon/saveSortBatch", itemIcon.SaveSortBatch)
 		r.POST("/panel/itemIcon/addMultiple", itemIcon.AddMultiple)
@@ -28,6 +30,7 @@ func InitItemIcon(router *gin.RouterGroup) {
 		r.POST("/panel/item/generateDescription", itemIcon.GenerateDescription)
 		r.POST("/panel/item/batchGenerateDescriptions", itemIcon.BatchGenerateDescriptions)
 		r.POST("/panel/item/countMissingDescriptions", itemIcon.CountMissingDescriptions)
+		r.POST("/panel/item/classify", itemIcon.Classify)
 
 		// 目标站点图标多源探测与离线落盘
 		r.POST("/panel/icon/site/candidates", siteIcon.Candidates)

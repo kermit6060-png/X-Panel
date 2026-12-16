@@ -46,6 +46,11 @@ const regularApps = computed<AppItem[]>(() => [
     icon: 'lucide:key-round',
   },
   {
+    name: t('apps.apiKeys.appName'),
+    componentName: 'ApiKeys',
+    icon: 'lucide:key-square',
+  },
+  {
     name: t('apps.itemGroupManage.appName'),
     componentName: 'ItemGroupManage',
     icon: 'lucide:folders',

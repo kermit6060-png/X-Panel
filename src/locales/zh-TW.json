@@ -118,6 +118,8 @@
       "globalRadius": "全域圓角",
       "globalRadiusEnabled": "啟用全域圓角",
       "globalRadiusHint": "開啟後全站按鈕、卡片、輸入框、彈窗與圖示容器統一跟隨此圓角",
+      "iconDefaultScale": "圖標大小",
+      "iconDefaultScaleHint": "全站圖標統一大小（-20 到 20），儲存後全部現有圖標一起變，新建站點也按這個來。",
       "globalRadiusPx": "圓角大小",
       "groupGap": "分組間距",
       "headerToTopbarGap": "標題下邊距",
@@ -193,7 +195,8 @@
       "fontSizeLabel": "字體大小",
       "colorLabel": "顏色",
       "colorAuto": "預設自動",
-      "boldLabel": "粗體"
+      "boldLabel": "粗體",
+      "iconScaleApplyFailed": "圖標大小套用失敗"
     },
     "browserExtension": {
       "appName": "瀏覽器擴充功能",
@@ -362,6 +365,34 @@
         "dark": "深色 ",
         "light": "淺色 "
       }
+    },
+    "apiKeys": {
+      "appName": "個人 API Key",
+      "desc": "給外部智能體或腳本用的鑰匙：帶上它就能調面板接口管書籤和分組，不用登入。唯讀檔只能查，讀寫檔能增刪改；帳號、系統設定、備份等接口一律不給。",
+      "name": "名稱",
+      "namePlaceholder": "比如：joe 智能體",
+      "scope": "權限",
+      "scopeWrite": "讀寫（能增刪改書籤和分組）",
+      "scopeRead": "唯讀（只能查）",
+      "scopeWriteShort": "讀寫",
+      "scopeReadShort": "唯讀",
+      "create": "生成鑰匙",
+      "createdHint": "鑰匙只顯示這一次，關掉就再也看不到了，請立刻保存。",
+      "copy": "複製",
+      "copied": "已複製",
+      "copyManually": "複製失敗，請手動選取複製",
+      "close": "關閉",
+      "empty": "還沒有鑰匙，在上面生成一把。",
+      "lastUsed": "最近使用",
+      "neverUsed": "從未使用",
+      "revoke": "吊銷",
+      "revokeTitle": "吊銷這把鑰匙？",
+      "revokeContent": "「{name}」吊銷後立刻失效，用它的智能體/腳本將無法再調用。",
+      "revoked": "已吊銷",
+      "revokeFailed": "吊銷失敗",
+      "loadFailed": "載入失敗",
+      "createFailed": "生成失敗",
+      "nameRequired": "先填名稱"
     },
     "aiSettings": {
       "appName": "AI 設定",

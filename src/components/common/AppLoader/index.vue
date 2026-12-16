@@ -65,6 +65,7 @@ const asyncComponentMap: Record<string, Component> = {
   UserInfo: createAsyncApp(() => import('@/components/apps/UserInfo/index.vue')),
   Style: createAsyncApp(() => import('@/components/apps/Style/index.vue')),
   AISettings: createAsyncApp(() => import('@/components/apps/AISettings/index.vue')),
+  ApiKeys: createAsyncApp(() => import('@/components/apps/ApiKeys/index.vue')),
   ItemGroupManage: createAsyncApp(() => import('@/components/apps/ItemGroupManage/index.vue')),
   UploadFileManager: createAsyncApp(() => import('@/components/apps/UploadFileManager/index.vue')),
   LinkSlotManage: createAsyncApp(() => import('@/components/apps/LinkSlotManage/index.vue')),

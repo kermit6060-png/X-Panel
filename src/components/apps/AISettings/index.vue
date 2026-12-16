@@ -21,7 +21,7 @@ const providerOptions = [
 ]
 
 const config = ref<AIConfig>({
-  provider: 'openai',
+  provider: 'workers-ai',
   apiKey: '',
   baseUrl: 'http://192.168.1.60:3001/v1',
   model: 'auto',

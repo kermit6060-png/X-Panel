@@ -101,6 +101,7 @@ export function defaultStatePanelConfig(): Panel.panelConfig {
     iconTextColor: '#ffffff',
     iconTextInfoHideDescription: false,
     iconTextIconHideTitle: false,
+    iconDefaultScale: 0,
     logoText: DEFAULT_LOGO_TEXT,
     logoImageSrc: '',
     topHeaderShow: true,

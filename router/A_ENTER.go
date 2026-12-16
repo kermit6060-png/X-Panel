@@ -205,6 +205,7 @@ func BuildEngine() (*gin.Engine, webAssetSource) {
 	}
 	mountPath, mountPrefix := normalizeUploadMountPath(sourcePath)
 
+	router.Use(gzipMiddleware())
 	router.Use(staticCacheControl(mountPrefix))
 	rootRouter := router.Group("/")
 	routerGroup := rootRouter.Group("api")

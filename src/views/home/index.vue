@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { VueDraggable } from 'vue-draggable-plus'
 import type { DropdownOption } from 'naive-ui'
-import { NBackTop, NDropdown, NEllipsis, NModal, NSkeleton, NSpin, useDialog, useMessage } from 'naive-ui'
+import { NBackTop, NButton, NDropdown, NEllipsis, NModal, NSelect, NSkeleton, NSpin, useDialog, useMessage } from 'naive-ui'
 import { computed, defineAsyncComponent, h, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppIcon from './components/AppIcon/index.vue'
 import { Clock, SearchBox } from '@/components/deskModule'
 import { SvgIcon } from '@/components/common'
-import { deletes, edit, getListWithGroups, saveSortBatch } from '@/api/panel/itemIcon'
+import { deletes, edit, getListWithGroups, moveBatch, saveSortBatch } from '@/api/panel/itemIcon'
 import { edit as editGroupApi, saveSort as saveGroupSortApi } from '@/api/panel/itemIconGroup'
 import { get as getAboutInfo } from '@/api/system/about'
 import { copyToClipboard, getAccountAvatarInitial, getAccountDisplayName, isImeComposing, isSafeNavigationUrl, logoutAccountSession, logoutAllAccountSessions, resetMobileViewportScale, sanitizeFooterHtml, setTitle, switchToSavedAccount, syncSavedAccountPoolSessions, toSafeCssUrl, updateLocalUserInfo } from '@/utils/cmn'
@@ -57,6 +57,90 @@ const dropdownMenuY = ref(0)
 const dropdownShow = ref(false)
 const currentRightSelectItem = ref<Panel.ItemInfo | null>(null)
 const currentAddItemIconGroupId = ref<number | undefined>()
+
+// 多选模式（右键菜单进入）：点选切换选中，底部工具条批量移动/删除
+const multiSelectMode = ref(false)
+const multiSelectedIds = ref<number[]>([])
+const multiMoveTargetGroupId = ref<number | null>(null)
+const multiBusy = ref(false)
+
+function enterMultiSelect(item?: Panel.ItemInfo) {
+  multiSelectMode.value = true
+  multiSelectedIds.value = item?.id ? [item.id as number] : []
+  multiMoveTargetGroupId.value = null
+}
+
+function exitMultiSelect() {
+  multiSelectMode.value = false
+  multiSelectedIds.value = []
+  multiMoveTargetGroupId.value = null
+}
+
+function toggleMultiSelect(item: Panel.ItemInfo) {
+  const id = item.id as number
+  if (!id)
+    return
+  const idx = multiSelectedIds.value.indexOf(id)
+  if (idx >= 0)
+    multiSelectedIds.value.splice(idx, 1)
+  else
+    multiSelectedIds.value.push(id)
+}
+
+const multiGroupOptions = computed(() =>
+  items.value
+    .filter(g => g.id)
+    .map(g => ({ label: g.title || '', value: g.id as number })),
+)
+
+async function handleMultiDelete() {
+  if (multiSelectedIds.value.length === 0 || multiBusy.value)
+    return
+  dialog.warning({
+    title: t('common.warning'),
+    content: `确定删除选中的 ${multiSelectedIds.value.length} 个站点？`,
+    positiveText: t('common.confirm'),
+    negativeText: t('common.cancel'),
+    transformOrigin: 'center',
+    onPositiveClick: async () => {
+      multiBusy.value = true
+      try {
+        const { code, msg } = await deletes([...multiSelectedIds.value])
+        if (code === 0) {
+          ms.success(t('common.deleteSuccess'))
+          exitMultiSelect()
+          await getList()
+        }
+        else {
+          ms.error(`${t('common.deleteFail')}: ${msg}`)
+        }
+      }
+      finally {
+        multiBusy.value = false
+      }
+    },
+  })
+}
+
+async function handleMultiMove() {
+  if (multiSelectedIds.value.length === 0 || !multiMoveTargetGroupId.value || multiBusy.value)
+    return
+  multiBusy.value = true
+  try {
+    const { code, msg } = await moveBatch([...multiSelectedIds.value], multiMoveTargetGroupId.value)
+    if (code === 0) {
+      ms.success('已移动')
+      exitMultiSelect()
+      await getList()
+    }
+    else {
+      ms.error(`移动失败: ${msg}`)
+    }
+  }
+  finally {
+    multiBusy.value = false
+  }
+}
 
 const GROUP_TYPE_STORAGE_KEY = 'sp_home_active_group_type'
 const SKELETON_LAYOUT_STORAGE_KEY = 'sp_home_skeleton_layout_v1'
@@ -1436,6 +1520,11 @@ function openItemEditModal(item: Panel.ItemInfo) {
 }
 
 function handleItemAnchorClick(e: MouseEvent, itemGroupIndex: number, item: Panel.ItemInfo) {
+  if (multiSelectMode.value) {
+    e.preventDefault()
+    toggleMultiSelect(item)
+    return
+  }
   const activeUrl = resolveItemActiveUrl(item)
   // 允许 Ctrl/Cmd/Shift 组合点击走原生链接新标签页打开（仅当不是拖拽态且 URL 合法时）
   if ((e.metaKey || e.ctrlKey || e.shiftKey) && !isDragging.value && Date.now() >= suppressClickUntil && getSafeItemHref(activeUrl)) {
@@ -1704,6 +1793,9 @@ function handleRightMenuSelect(key: string | number) {
   switch (keyStr) {
     case 'edit':
       openItemEditModal(selected)
+      break
+    case 'multi-select':
+      enterMultiSelect(selected)
       break
     case 'delete':
       dialog.warning({
@@ -2910,6 +3002,7 @@ const dropdownMenuOptions = computed<DropdownOption[]>(() => {
         children: moveChildren,
       },
       { label: () => renderIconLabel(t('common.edit'), 'lucide:square-pen'), key: 'edit' },
+      { label: () => renderIconLabel('多选', 'lucide:check-square'), key: 'multi-select' },
       { label: () => renderIconLabel(t('common.delete'), 'lucide:trash-2', true), key: 'delete' },
     )
   }
@@ -3605,7 +3698,12 @@ watch(() => panelState.panelConfig.logoText, (next) => {
   setTitle((next || '').trim() || 'X-Panel')
 }, { immediate: true })
 
+function handleItemsChanged() {
+  getList()
+}
+
 onMounted(() => {
+  window.addEventListener('xpanel:items-changed', handleItemsChanged)
   resetMobileViewportScale()
   updateIsMobile()
   window.addEventListener('resize', handleWindowResize, { passive: true })
@@ -3648,6 +3746,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('xpanel:items-changed', handleItemsChanged)
   setSortingCursor(false)
   setDescEditTouchListener(false)
   rightMenuDescEditing.value = false
@@ -4688,7 +4787,7 @@ onUnmounted(() => {
                           itemGroup.items.length === 0 && isDragging ? 'is-empty-dropzone' : '',
                         ]"
                         :style="{ gap: `${panelState.panelConfig.iconRowGapPx ?? panelState.panelConfig.webpageListGapPx ?? 15}px` }"
-                        :disabled="!isLoggedIn || isFilteredView || isMobile || isSavingSort"
+                        :disabled="!isLoggedIn || isFilteredView || isMobile || isSavingSort || multiSelectMode"
                         @choose="handleDragChoose"
                         @unchoose="handleDragUnchoose"
                         @start="handleDragStart"
@@ -4802,7 +4901,7 @@ onUnmounted(() => {
                           class="sp-icon-info-grid"
                           :class="itemGroup.items.length === 0 && isDragging ? 'is-empty-dropzone' : ''"
                           :style="iconGridGapStyle"
-                          :disabled="!isLoggedIn || isFilteredView || isMobile || isSavingSort"
+                          :disabled="!isLoggedIn || isFilteredView || isMobile || isSavingSort || multiSelectMode"
                           @choose="handleDragChoose"
                           @unchoose="handleDragUnchoose"
                           @start="handleDragStart"
@@ -4819,6 +4918,7 @@ onUnmounted(() => {
                             draggable="false"
                             :aria-label="item.title"
                             class="sp-item-focus-target sp-item-anchor"
+                            :class="{ 'sp-multi-selected': multiSelectMode && multiSelectedIds.includes(item.id as number), 'sp-multi-mode': multiSelectMode }"
                             @click="(e) => handleItemAnchorClick(e, itemGroupIndex, item)"
                             @dblclick="(e) => handleItemAnchorDblClick(e, item)"
                             @keydown="(e) => handleItemKeydown(e, itemGroupIndex, item)"
@@ -4875,7 +4975,7 @@ onUnmounted(() => {
                           class="sp-icon-compact-grid"
                           :class="itemGroup.items.length === 0 && isDragging ? 'is-empty-dropzone' : ''"
                           :style="iconGridGapStyle"
-                          :disabled="!isLoggedIn || isFilteredView || isMobile || isSavingSort"
+                          :disabled="!isLoggedIn || isFilteredView || isMobile || isSavingSort || multiSelectMode"
                           @choose="handleDragChoose"
                           @unchoose="handleDragUnchoose"
                           @start="handleDragStart"
@@ -4892,6 +4992,7 @@ onUnmounted(() => {
                             draggable="false"
                             :aria-label="item.title"
                             class="sp-item-focus-target sp-item-anchor"
+                            :class="{ 'sp-multi-selected': multiSelectMode && multiSelectedIds.includes(item.id as number), 'sp-multi-mode': multiSelectMode }"
                             @click="(e) => handleItemAnchorClick(e, itemGroupIndex, item)"
                             @dblclick="(e) => handleItemAnchorDblClick(e, item)"
                             @keydown="(e) => handleItemKeydown(e, itemGroupIndex, item)"
@@ -4933,6 +5034,28 @@ onUnmounted(() => {
             </section>
           </VueDraggable>
         </main>
+
+
+        <!-- 多选工具条 -->
+        <div v-if="multiSelectMode" class="sp-multi-toolbar">
+          <span class="sp-multi-count">已选 {{ multiSelectedIds.length }} 项</span>
+          <NSelect
+            v-model:value="multiMoveTargetGroupId"
+            :options="multiGroupOptions"
+            placeholder="移动到分组…"
+            size="small"
+            class="sp-multi-select"
+          />
+          <NButton size="small" type="primary" :disabled="multiSelectedIds.length === 0 || !multiMoveTargetGroupId" :loading="multiBusy" @click="handleMultiMove">
+            移动
+          </NButton>
+          <NButton size="small" type="error" :disabled="multiSelectedIds.length === 0" :loading="multiBusy" @click="handleMultiDelete">
+            删除
+          </NButton>
+          <NButton size="small" quaternary @click="exitMultiSelect">
+            取消
+          </NButton>
+        </div>
 
         <!-- 自定义页脚（经 XSS 净化） -->
         <footer v-if="safeFooterHtml" class="sp-footer" v-html="safeFooterHtml" />
@@ -6036,6 +6159,75 @@ onUnmounted(() => {
   display: block;
   color: inherit;
   text-decoration: none;
+  position: relative;
+}
+
+.sp-item-anchor.sp-multi-mode {
+  opacity: 0.85;
+}
+
+.sp-item-anchor.sp-multi-mode::after {
+  content: '';
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid var(--sp-accent, #7c5cff);
+  background: rgba(255, 255, 255, 0.85);
+  box-sizing: border-box;
+  z-index: 2;
+}
+
+.sp-item-anchor.sp-multi-selected {
+  opacity: 1;
+  outline: 2px solid var(--sp-accent, #7c5cff);
+  outline-offset: 2px;
+  border-radius: var(--sp-ui-radius);
+}
+
+.sp-item-anchor.sp-multi-selected::after {
+  content: '✓';
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--sp-accent, #7c5cff);
+  color: #fff;
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+  z-index: 2;
+}
+
+.sp-multi-toolbar {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--sp-surface, rgba(30, 30, 40, 0.92));
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+  max-width: 94vw;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.sp-multi-count {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.sp-multi-select {
+  width: 160px;
 }
 
 .sp-webpage-row:hover .sp-webpage-row-actions,

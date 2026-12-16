@@ -36,6 +36,11 @@ func ParseSessionValue(raw string, _ time.Time) (bToken string, rawToKeep string
 }
 
 func LoginInterceptor(c *gin.Context) {
+	// 带个人 API Key 的请求走白名单鉴权，不带才走登录会话
+	if tryApiKeyAuth(c) {
+		return
+	}
+
 	// 获得token
 	cToken := c.GetHeader("token")
 

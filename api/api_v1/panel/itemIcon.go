@@ -233,6 +233,30 @@ func getToutiaoTitle(parsed *url.URL) string {
 	return ""
 }
 
+// defaultIconScale 读用户面板配置里的图标默认大小（iconDefaultScale，-20..20），没设返回 0。
+func defaultIconScale(userId uint) int {
+	var cfg models.UserConfig
+	if err := global.Db.Select("panel_json").Where("user_id = ?", userId).First(&cfg).Error; err != nil || cfg.PanelJson == "" {
+		return 0
+	}
+	var panel map[string]interface{}
+	if err := json.Unmarshal([]byte(cfg.PanelJson), &panel); err != nil {
+		return 0
+	}
+	raw, ok := panel["iconDefaultScale"].(float64)
+	if !ok {
+		return 0
+	}
+	scale := int(raw)
+	if scale > 20 {
+		scale = 20
+	}
+	if scale < -20 {
+		scale = -20
+	}
+	return scale
+}
+
 func (a *ItemIcon) Edit(c *gin.Context) {
 	userInfo, _ := base.GetCurrentUserInfo(c)
 	req := models.ItemIcon{}
@@ -253,6 +277,13 @@ func (a *ItemIcon) Edit(c *gin.Context) {
 	req.Description = truncateRunes(strings.TrimSpace(req.Description), 1000)
 	req.Note = truncateRunes(req.Note, maxItemNoteRunes)
 	req.Icon.NormalizeForSave()
+
+	// 新建且未单独调图标大小时，套用用户设置的图标默认大小（面板新建与插件收藏都走这里）
+	if req.ID == 0 && req.Icon.Scale == 0 {
+		if def := defaultIconScale(userInfo.ID); def != 0 {
+			req.Icon.Scale = def
+		}
+	}
 
 	cleanURL, okURL := sanitizeNavigationURL(req.Url)
 	cleanLanURL, okLan := sanitizeNavigationURL(req.LanUrl)
@@ -624,6 +655,38 @@ func (a *ItemIcon) Deletes(c *gin.Context) {
 	apiReturn.Success(c)
 }
 
+// MoveBatch 批量移动站点到目标分组（多选批量移动用，校验分组与站点归属）
+func (a *ItemIcon) MoveBatch(c *gin.Context) {
+	var req struct {
+		Ids             []uint `json:"ids"`
+		ItemIconGroupId uint   `json:"itemIconGroupId"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || len(req.Ids) == 0 || req.ItemIconGroupId == 0 {
+		apiReturn.ErrorParamFomat(c, "ids and itemIconGroupId required")
+		return
+	}
+	userInfo, _ := base.GetCurrentUserInfo(c)
+	var groupCount int64
+	if err := global.Db.Model(&models.ItemIconGroup{}).
+		Where("id = ? AND user_id = ?", req.ItemIconGroupId, userInfo.ID).
+		Count(&groupCount).Error; err != nil {
+		apiReturn.ErrorDatabase(c, err.Error())
+		return
+	}
+	if groupCount == 0 {
+		apiReturn.ErrorDataNotFound(c)
+		return
+	}
+	res := global.Db.Model(&models.ItemIcon{}).
+		Where("id in ? AND user_id = ?", req.Ids, userInfo.ID).
+		Update("item_icon_group_id", req.ItemIconGroupId)
+	if res.Error != nil {
+		apiReturn.ErrorDatabase(c, res.Error.Error())
+		return
+	}
+	apiReturn.SuccessData(c, gin.H{"moved": res.RowsAffected})
+}
+
 // 保存排序（同时支持同分类跨组拖拽排序，校验目标分组归属当前用户）
 func (a *ItemIcon) SaveSort(c *gin.Context) {
 	req := panelApiStructs.ItemIconSaveSortRequest{}
@@ -865,4 +928,47 @@ func (a *ItemIcon) GetSiteFavicon(c *gin.Context) {
 	}
 
 	apiReturn.SuccessData(c, resp)
+}
+
+// BatchScale 把当前用户全部站点的图标大小统一设为 scale（-20..20）。
+// 图标大小是全站统一设置：存量一起变，新建站点由 defaultIconScale 套用同一值。
+func (a *ItemIcon) BatchScale(c *gin.Context) {
+	userInfo, _ := base.GetCurrentUserInfo(c)
+	var req struct {
+		Scale int `json:"scale"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		apiReturn.ErrorParamFomat(c, err.Error())
+		return
+	}
+	if req.Scale < -20 {
+		req.Scale = -20
+	}
+	if req.Scale > 20 {
+		req.Scale = 20
+	}
+	var items []models.ItemIcon
+	if err := global.Db.Where("user_id = ?", userInfo.ID).Find(&items).Error; err != nil {
+		apiReturn.ErrorDatabase(c, err.Error())
+		return
+	}
+	updated := 0
+	for i := range items {
+		var icon datatype.ItemIconIconInfo
+		if items[i].IconJson != "" {
+			_ = json.Unmarshal([]byte(items[i].IconJson), &icon)
+		}
+		if icon.Scale == req.Scale {
+			continue
+		}
+		icon.Scale = req.Scale
+		raw, err := json.Marshal(icon)
+		if err != nil {
+			continue
+		}
+		if err := global.Db.Model(&models.ItemIcon{}).Where("id = ? AND user_id = ?", items[i].ID, userInfo.ID).Update("icon_json", string(raw)).Error; err == nil {
+			updated++
+		}
+	}
+	apiReturn.SuccessData(c, gin.H{"updated": updated, "scale": req.Scale})
 }

@@ -14,6 +14,10 @@ import (
 // 公开访问模式（访客模式）
 // [有token将自动登录，无token/过期将使用公开账号，不可以与LoginInterceptor一起使用]
 func PublicModeInterceptor(c *gin.Context) {
+	// 带个人 API Key 时按钥匙主人身份读，不受公开模式开关影响
+	if tryApiKeyAuth(c) {
+		return
+	}
 
 	// 获得token
 	cToken := c.GetHeader("token")

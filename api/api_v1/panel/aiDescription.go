@@ -53,7 +53,8 @@ type OpenAIChatMessage struct {
 type OpenAIChatResponse struct {
 	Choices []struct {
 		Message struct {
-			Content string `json:"content"`
+			Content          string `json:"content"`
+			ReasoningContent string `json:"reasoning_content"`
 		} `json:"message"`
 	} `json:"choices"`
 }
@@ -92,22 +93,35 @@ type GeminiResponse struct {
 
 // WorkersAIRequest Workers AI 请求
 type WorkersAIRequest struct {
-	Messages  []OpenAIChatMessage `json:"messages"`
-	MaxTokens int                 `json:"max_tokens,omitempty"`
+	Messages           []OpenAIChatMessage `json:"messages"`
+	MaxTokens          int                 `json:"max_tokens,omitempty"`
+	ChatTemplateKwargs map[string]bool     `json:"chat_template_kwargs,omitempty"`
 }
 
 // WorkersAIResponse Workers AI 响应
 type WorkersAIResponse struct {
 	Result struct {
 		Response string `json:"response"`
+		Choices  []struct {
+			Message struct {
+				Content          string `json:"content"`
+				ReasoningContent string `json:"reasoning_content"`
+			} `json:"message"`
+		} `json:"choices"`
 	} `json:"result"`
+	Choices []struct {
+		Message struct {
+			Content          string `json:"content"`
+			ReasoningContent string `json:"reasoning_content"`
+		} `json:"message"`
+	} `json:"choices"`
 }
 
 // getAIConfig 获取 AI 配置，默认使用 OpenAI 兼容（FREE 网关）
 func getAIConfig(c *gin.Context) AIConfig {
 	// 默认配置：OpenAI 兼容，指向 VM206 FREE 网关
 	config := AIConfig{
-		Provider: "openai",
+		Provider: "workers-ai",
 		APIKey:   "",
 		BaseURL:  "http://192.168.1.60:3001/v1",
 		Model:    "auto",
@@ -146,22 +160,27 @@ func getAIConfig(c *gin.Context) AIConfig {
 
 // callAI 调用 AI 生成描述
 func callAI(config AIConfig, prompt string) (string, error) {
+	return callAIWithTokens(config, prompt, 120)
+}
+
+// callAIWithTokens 同 callAI，可指定输出 token 上限（归类返回 JSON 需要更大额度）
+func callAIWithTokens(config AIConfig, prompt string, maxTokens int) (string, error) {
 	switch config.Provider {
 	case "gemini":
-		return callGemini(config, prompt)
+		return callGemini(config, prompt, maxTokens)
 	case "workers-ai":
-		return callWorkersAI(config, prompt)
+		return callWorkersAI(config, prompt, maxTokens)
 	default: // openai
-		return callOpenAI(config, prompt)
+		return callOpenAI(config, prompt, maxTokens)
 	}
 }
 
 // callOpenAI 调用 OpenAI 兼容接口
-func callOpenAI(config AIConfig, prompt string) (string, error) {
+func callOpenAI(config AIConfig, prompt string, maxTokens int) (string, error) {
 	aiReq := OpenAIChatRequest{
 		Model:     config.Model,
 		Stream:    false,
-		MaxTokens: 120,
+		MaxTokens: maxTokens,
 		Messages: []OpenAIChatMessage{
 			{Role: "user", Content: prompt},
 		},
@@ -211,18 +230,23 @@ func callOpenAI(config AIConfig, prompt string) (string, error) {
 		return "", fmt.Errorf("AI 未返回描述")
 	}
 
-	return aiResp.Choices[0].Message.Content, nil
+	content := aiResp.Choices[0].Message.Content
+	if content == "" {
+		// 推理型模型可能把输出全放在 reasoning_content
+		content = aiResp.Choices[0].Message.ReasoningContent
+	}
+	return content, nil
 }
 
 // callGemini 调用 Google Gemini
-func callGemini(config AIConfig, prompt string) (string, error) {
+func callGemini(config AIConfig, prompt string, maxTokens int) (string, error) {
 	model := config.Model
 	if model == "" {
 		model = "gemini-2.0-flash"
 	}
 
 	gemReq := GeminiRequest{
-		GenerationConfig: &GeminiGenerationConfig{MaxOutputTokens: 120},
+		GenerationConfig: &GeminiGenerationConfig{MaxOutputTokens: maxTokens},
 		Contents: []GeminiContent{
 			{Parts: []GeminiPart{{Text: prompt}}},
 		},
@@ -270,7 +294,7 @@ func callGemini(config AIConfig, prompt string) (string, error) {
 }
 
 // callWorkersAI 调用 Cloudflare Workers AI
-func callWorkersAI(config AIConfig, prompt string) (string, error) {
+func callWorkersAI(config AIConfig, prompt string, maxTokens int) (string, error) {
 	model := config.Model
 	if model == "" {
 		model = "@cf/google/gemma-4-26b-a4b-it"
@@ -280,10 +304,14 @@ func callWorkersAI(config AIConfig, prompt string) (string, error) {
 	// BaseURL 格式: https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}
 	// APIKey 是 Cloudflare API Token
 	aiReq := WorkersAIRequest{
-		MaxTokens: 120,
+		MaxTokens: maxTokens,
 		Messages: []OpenAIChatMessage{
 			{Role: "user", Content: prompt},
 		},
+	}
+	// Gemma 4 是推理模型，关思考直接给答案（与 π-Panel Worker 版一致）
+	if strings.Contains(config.BaseURL, "gemma-4") || strings.Contains(model, "gemma-4") {
+		aiReq.ChatTemplateKwargs = map[string]bool{"enable_thinking": false}
 	}
 
 	jsonData, err := json.Marshal(aiReq)
@@ -324,11 +352,25 @@ func callWorkersAI(config AIConfig, prompt string) (string, error) {
 		return "", fmt.Errorf("解析响应失败: %v", err)
 	}
 
-	if wResp.Result.Response == "" {
+	// Workers AI 返回形状因模型而异：result.response / result.choices / 顶层 choices 都要取
+	text := wResp.Result.Response
+	if text == "" && len(wResp.Result.Choices) > 0 {
+		text = wResp.Result.Choices[0].Message.Content
+		if text == "" {
+			text = wResp.Result.Choices[0].Message.ReasoningContent
+		}
+	}
+	if text == "" && len(wResp.Choices) > 0 {
+		text = wResp.Choices[0].Message.Content
+		if text == "" {
+			text = wResp.Choices[0].Message.ReasoningContent
+		}
+	}
+	if text == "" {
 		return "", fmt.Errorf("Workers AI 未返回描述")
 	}
 
-	return wResp.Result.Response, nil
+	return text, nil
 }
 
 // normalizeDescription 把 AI 返回规范化到 25 字以内：跳过开场白行（“以下是…”、
@@ -424,10 +466,10 @@ func (i *ItemIcon) GenerateDescription(c *gin.Context) {
 
 // BatchGenerateResponse 批量生成响应
 type BatchGenerateResponse struct {
-	Total     int `json:"total"`
-	Success   int `json:"success"`
-	Failed    int `json:"failed"`
-	Skipped   int `json:"skipped"`
+	Total   int `json:"total"`
+	Success int `json:"success"`
+	Failed  int `json:"failed"`
+	Skipped int `json:"skipped"`
 }
 
 // BatchGenerateDescriptions 批量为没有描述的链接生成描述
