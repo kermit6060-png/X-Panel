@@ -564,7 +564,58 @@ func (a *ItemIcon) AIChat(c *gin.Context) {
 
 	var action *aiChatAction
 	reply := ""
-	for step := 0; step < 8; step++ {
+	// 确定性意图层：意思明确的办事请求由代码直接处理，不经模型临场决定
+	lastMsg := req.Messages[len(req.Messages)-1].Content
+	noDesc, noIcon, dupGroups := 0, 0, 0
+	seenURL := map[string]int{}
+	for _, it := range cc.items {
+		if strings.TrimSpace(it.Description) == "" {
+			noDesc++
+		}
+		if !hasIcon(it) {
+			noIcon++
+		}
+		if it.Url != "" {
+			k := normalizeURLForDup(it.Url)
+			seenURL[k]++
+			if seenURL[k] == 2 {
+				dupGroups++
+			}
+		}
+	}
+	intentDone := false
+	switch {
+	case regexp.MustCompile(`(?i)(整理|批量处理|批量补|补描述|补全描述)`).MatchString(lastMsg):
+		if noDesc == 0 {
+			reply = fmt.Sprintf("你的 %d 个收藏描述都齐了，不用补。", len(cc.items))
+		} else {
+			reply = fmt.Sprintf("查过了：%d 个收藏里 %d 个没描述、%d 个没图标。我直接开始批量补描述，一批 20 个，点确认就跑，跑完报结果。", len(cc.items), noDesc, noIcon)
+			action = &aiChatAction{Type: "batch_fill"}
+		}
+		intentDone = true
+	case regexp.MustCompile(`(全部删|都删了|清空收藏|删光)`).MatchString(lastMsg):
+		reply = "批量全删我不做，怕误删。要清的话去设置里操作，或者告诉我具体删哪个，我逐个确认。"
+		intentDone = true
+	case regexp.MustCompile(`(多少站|几个分组|一共收藏|收藏了多少)`).MatchString(lastMsg):
+		web, page := 0, 0
+		for _, g := range cc.groups {
+			if g.GroupType == "webpage" {
+				page++
+			} else {
+				web++
+			}
+		}
+		reply = fmt.Sprintf("你一共收藏了 %d 个站，%d 个网站导航分组、%d 个网页收藏分组。", len(cc.items), web, page)
+		intentDone = true
+	case regexp.MustCompile(`(重复的站|有没有重复|查重)`).MatchString(lastMsg):
+		if dupGroups == 0 {
+			reply = "查过了，没有重复的站。"
+		} else {
+			reply = fmt.Sprintf("查过了，有 %d 组重复站。说「列出重复」我把它们列出来，你确认后逐个删。", dupGroups)
+		}
+		intentDone = true
+	}
+	for step := 0; !intentDone && step < 8; step++ {
 		raw, err := callAIWithTokens(config.chatConfig(), transcript.String()+"助手：", 600)
 		if err != nil {
 			c.JSON(http.StatusOK, gin.H{"code": -1, "msg": "AI 调用失败: " + err.Error()})
