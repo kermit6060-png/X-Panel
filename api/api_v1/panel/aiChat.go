@@ -462,6 +462,8 @@ func fetchPageTitle(url string) string {
 const chatSystemPrompt = `你是 X-Panel 导航面板的 AI 助手，帮用户管理收藏的网站。中文、简短直接。
 你不能凭记忆回答收藏相关问题，必须先调工具查证。每一轮只输出一个 JSON 对象，不要输出其他文字，不要用 X、Y 之类占位符。
 调工具的例子（问总数时第一轮就这样输出）：{"tool":"stats","args":{}}
+调工具的例子（问最新/最好时第一轮就这样输出，不要描述、直接调）：{"tool":"web_search","args":{"query":"best AI model 2026 ranking"}}
+调工具的例子（找站时第一轮就这样输出）：{"tool":"search_sites","args":{"query":"处理图片"}}
 最终回答的例子：{"final":"你一共收藏了 118 个网站，网站导航 6 个分组，网页收藏 3 个分组。"}
 带写操作：{"final":"说明","action":{...}}
 可用工具：
@@ -492,7 +494,8 @@ const chatSystemPrompt = `你是 X-Panel 导航面板的 AI 助手，帮用户�
 8. 工具能一次查清就不要连环调用：查到足够信息立刻 final，不要为确认再查一遍。
 9. 通用问题最多联网查一次就必须 final，不要连环搜索。
 10. final 必须是给用户的最终答案本身，绝不能写“我正在用某工具查/查完再推荐”这类过程话；没查完就继续调工具，查完直接给结论。
-11. 用户追问/纠正时，按他最新一句的意思答，不要重复上一轮的框架。`
+11. action 只能是 add_item/delete_item/move_item 三种，没有写操作就不要带 action 字段。
+12. 用户追问/纠正时，按他最新一句的意思答，不要重复上一轮的框架。`
 
 // AIChat POST /panel/ai/chat
 func (a *ItemIcon) AIChat(c *gin.Context) {
@@ -573,7 +576,19 @@ func (a *ItemIcon) AIChat(c *gin.Context) {
 			parsed = json.Unmarshal([]byte(raw[start:end+1]), &call) == nil
 		}
 		if !parsed {
-			reply = strings.TrimSpace(raw) // 模型没按协议走，当普通回答
+			// 模型 JSON 写坏时，尽量抠出 final 文本，绝不把原始 JSON 甩给用户
+			if m := regexp.MustCompile(`"final"\s*:\s*"((?:[^"\\]|\\.)*)"`).FindStringSubmatch(raw); m != nil {
+				var unq string
+				if json.Unmarshal([]byte(`"`+m[1]+`"`), &unq) == nil && unq != "" {
+					reply = unq
+					break
+				}
+			}
+			if strings.HasPrefix(strings.TrimSpace(raw), "{") {
+				reply = "我没理解对，换个说法再问我一次。"
+			} else {
+				reply = strings.TrimSpace(raw)
+			}
 			break
 		}
 		if call.Tool != "" {
