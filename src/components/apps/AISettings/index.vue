@@ -12,7 +12,18 @@ interface AIConfig {
   apiKey: string
   baseUrl: string
   model: string
+  chatProvider: string
+  chatApiKey: string
+  chatBaseUrl: string
+  chatModel: string
 }
+
+const chatProviderOptions = [
+  { label: '跟随上面（默认）', value: '' },
+  { label: 'OpenAI 兼容（FREE 网关等）', value: 'openai' },
+  { label: 'Cloudflare Workers AI', value: 'workers-ai' },
+  { label: 'Google Gemini', value: 'gemini' },
+]
 
 const providerOptions = [
   { label: 'Cloudflare Workers AI (推荐)', value: 'workers-ai' },
@@ -25,6 +36,10 @@ const config = ref<AIConfig>({
   apiKey: '',
   baseUrl: 'http://192.168.1.60:3001/v1',
   model: 'auto',
+  chatProvider: '',
+  chatApiKey: '',
+  chatBaseUrl: '',
+  chatModel: '',
 })
 
 const loading = ref(false)
@@ -44,6 +59,10 @@ async function loadConfig() {
         config.value.baseUrl = data.baseUrl
       if (data.model)
         config.value.model = data.model
+      config.value.chatProvider = data.chatProvider ?? ''
+      config.value.chatApiKey = data.chatApiKey ?? ''
+      config.value.chatBaseUrl = data.chatBaseUrl ?? ''
+      config.value.chatModel = data.chatModel ?? ''
     }
   }
   catch {
@@ -141,6 +160,26 @@ onMounted(() => {
         </template>
       </NFormItem>
 
+
+      <div class="sp-ai-chat-head">
+        对话模型（可选）
+        <span>桌面 AI 对话单独走更强的模型；归类/描述仍用上面。留空则跟随上面。</span>
+      </div>
+      <NFormItem label="对话提供商">
+        <NSelect v-model:value="config.chatProvider" :options="chatProviderOptions" />
+      </NFormItem>
+      <template v-if="config.chatProvider">
+        <NFormItem label="对话模型">
+          <NInput v-model:value="config.chatModel" placeholder="如 deepseek-chat / auto" />
+        </NFormItem>
+        <NFormItem label="对话 Base URL">
+          <NInput v-model:value="config.chatBaseUrl" placeholder="http://192.168.1.60:3001/v1" />
+        </NFormItem>
+        <NFormItem label="对话 API Key">
+          <NInput v-model:value="config.chatApiKey" type="password" show-password-on="click" placeholder="留空则用上面的 Key" />
+        </NFormItem>
+      </template>
+
       <div class="sp-ai-actions">
         <NButton type="primary" :loading="saving" @click="saveConfig">
           {{ $t('common.save') }}
@@ -155,6 +194,17 @@ onMounted(() => {
   max-width: 560px;
 }
 
+.sp-ai-chat-head {
+  margin: 18px 0 10px;
+  font-weight: 650;
+}
+.sp-ai-chat-head span {
+  display: block;
+  margin-top: 4px;
+  font-weight: 400;
+  font-size: 12px;
+  opacity: .65;
+}
 .sp-ai-actions {
   display: flex;
   gap: 12px;

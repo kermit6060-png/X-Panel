@@ -31,6 +31,8 @@ func InitItemIcon(router *gin.RouterGroup) {
 		r.POST("/panel/item/batchGenerateDescriptions", itemIcon.BatchGenerateDescriptions)
 		r.POST("/panel/item/countMissingDescriptions", itemIcon.CountMissingDescriptions)
 		r.POST("/panel/item/classify", itemIcon.Classify)
+		r.POST("/panel/ai/chat", itemIcon.AIChat)
+		r.GET("/panel/ai/brief", itemIcon.AIChatBrief)
 
 		// 目标站点图标多源探测与离线落盘
 		r.POST("/panel/icon/site/candidates", siteIcon.Candidates)

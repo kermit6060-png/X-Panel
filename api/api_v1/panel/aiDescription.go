@@ -22,6 +22,11 @@ type AIConfig struct {
 	APIKey   string `json:"apiKey"`
 	BaseURL  string `json:"baseUrl"`
 	Model    string `json:"model"`
+	// 对话专用模型（可选）：填了则桌面 AI 对话走这套，归类/描述仍走上面
+	ChatProvider string `json:"chatProvider"`
+	ChatAPIKey   string `json:"chatApiKey"`
+	ChatBaseURL  string `json:"chatBaseUrl"`
+	ChatModel    string `json:"chatModel"`
 }
 
 // GenerateDescriptionRequest AI 生成描述请求
@@ -37,10 +42,12 @@ type GenerateDescriptionResponse struct {
 
 // OpenAIChatRequest OpenAI 兼容的聊天请求
 type OpenAIChatRequest struct {
-	Model     string              `json:"model"`
-	Messages  []OpenAIChatMessage `json:"messages"`
-	Stream    bool                `json:"stream"`
-	MaxTokens int                 `json:"max_tokens,omitempty"`
+	Model              string              `json:"model"`
+	Messages           []OpenAIChatMessage `json:"messages"`
+	Stream             bool                `json:"stream"`
+	MaxTokens          int                 `json:"max_tokens,omitempty"`
+	ChatTemplateKwargs map[string]any      `json:"chat_template_kwargs,omitempty"`
+	ReasoningEffort    string              `json:"reasoning_effort,omitempty"`
 }
 
 // OpenAIChatMessage OpenAI 聊天消息
@@ -152,10 +159,41 @@ func getAIConfig(c *gin.Context) AIConfig {
 					config.Model = s
 				}
 			}
+			for key, dst := range map[string]*string{
+				"chatProvider": &config.ChatProvider, "chatApiKey": &config.ChatAPIKey,
+				"chatBaseUrl": &config.ChatBaseURL, "chatModel": &config.ChatModel,
+			} {
+				if v, ok := cfg[key]; ok {
+					if s, ok := v.(string); ok {
+						*dst = s
+					}
+				}
+			}
 		}
 	}
 
 	return config
+}
+
+// chatConfig 对话模型配置：填了对话专用就用它，否则跟随主配置
+func (c AIConfig) chatConfig() AIConfig {
+	if c.ChatProvider == "" && c.ChatBaseURL == "" && c.ChatModel == "" {
+		return c
+	}
+	out := c
+	if c.ChatProvider != "" {
+		out.Provider = c.ChatProvider
+	}
+	if c.ChatBaseURL != "" {
+		out.BaseURL = c.ChatBaseURL
+	}
+	if c.ChatModel != "" {
+		out.Model = c.ChatModel
+	}
+	if c.ChatAPIKey != "" {
+		out.APIKey = c.ChatAPIKey
+	}
+	return out
 }
 
 // callAI 调用 AI 生成描述
@@ -178,9 +216,11 @@ func callAIWithTokens(config AIConfig, prompt string, maxTokens int) (string, er
 // callOpenAI 调用 OpenAI 兼容接口
 func callOpenAI(config AIConfig, prompt string, maxTokens int) (string, error) {
 	aiReq := OpenAIChatRequest{
-		Model:     config.Model,
-		Stream:    false,
-		MaxTokens: maxTokens,
+		Model:              config.Model,
+		Stream:             false,
+		MaxTokens:          maxTokens,
+		ChatTemplateKwargs: map[string]any{"enable_thinking": false},
+		ReasoningEffort:    "low",
 		Messages: []OpenAIChatMessage{
 			{Role: "user", Content: prompt},
 		},
@@ -191,7 +231,7 @@ func callOpenAI(config AIConfig, prompt string, maxTokens int) (string, error) {
 		return "", fmt.Errorf("构造请求失败: %v", err)
 	}
 
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{Timeout: 120 * time.Second}
 	url := config.BaseURL + "/chat/completions"
 	if config.BaseURL == "" {
 		url = "http://192.168.1.60:3001/v1/chat/completions"
@@ -257,7 +297,7 @@ func callGemini(config AIConfig, prompt string, maxTokens int) (string, error) {
 		return "", fmt.Errorf("构造请求失败: %v", err)
 	}
 
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{Timeout: 120 * time.Second}
 	url := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s", model, config.APIKey)
 
 	req, err := http.NewRequest("POST", url, bytes.NewBuffer(jsonData))
@@ -319,7 +359,7 @@ func callWorkersAI(config AIConfig, prompt string, maxTokens int) (string, error
 		return "", fmt.Errorf("构造请求失败: %v", err)
 	}
 
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{Timeout: 120 * time.Second}
 	url := config.BaseURL
 	if url == "" {
 		return "", fmt.Errorf("请配置 Workers AI 的 BaseURL (格式: https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model})")
