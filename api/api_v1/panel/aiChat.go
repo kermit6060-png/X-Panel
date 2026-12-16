@@ -483,6 +483,7 @@ const chatSystemPrompt = `你是 X-Panel 导航面板的 AI 助手，帮用户�
 - 添加 {"type":"add_item","url":"网址","title":"站名","description":"25字内完整短句","groupId":数字}
 - 删除 {"type":"delete_item","itemId":数字,"itemTitle":"站名"}
 - 移动 {"type":"move_item","itemId":数字,"itemTitle":"站名","groupId":数字}
+- 批量补描述 {"type":"batch_fill"}（用户说帮我整理/批量处理/补描述时，先 health_report 看缺多少，再给这个 action，不要只问要不要列清单）
 规则：
 1. 找站/计数/重复/分组问题先调对应工具，拿到结果再 final，不要猜。
 2. 用户要添加网站：先 check_url；已存在就如实说明在哪个组，问用户是否移动，不要擅自把添加变移动；不存在再 classify_url 后给 add_item。
@@ -494,7 +495,7 @@ const chatSystemPrompt = `你是 X-Panel 导航面板的 AI 助手，帮用户�
 8. 工具能一次查清就不要连环调用：查到足够信息立刻 final，不要为确认再查一遍。
 9. 通用问题最多联网查一次就必须 final，不要连环搜索。
 10. final 必须是给用户的最终答案本身，绝不能写“我正在用某工具查/查完再推荐”这类过程话；没查完就继续调工具，查完直接给结论。
-11. action 只能是 add_item/delete_item/move_item 三种，没有写操作就不要带 action 字段。
+11. action 只能是 add_item/delete_item/move_item/batch_fill 四种，没有写操作就不要带 action 字段。
 12. 用户追问/纠正时，按他最新一句的意思答，不要重复上一轮的框架。`
 
 // AIChat POST /panel/ai/chat
@@ -616,6 +617,8 @@ func (a *ItemIcon) AIChat(c *gin.Context) {
 		if call.Action != nil {
 			act := call.Action
 			switch act.Type {
+			case "batch_fill":
+				action = act
 			case "add_item":
 				// 后端再查重一次，重复绝不生成添加卡
 				exists := false

@@ -506,10 +506,11 @@ func (i *ItemIcon) GenerateDescription(c *gin.Context) {
 
 // BatchGenerateResponse 批量生成响应
 type BatchGenerateResponse struct {
-	Total   int `json:"total"`
-	Success int `json:"success"`
-	Failed  int `json:"failed"`
-	Skipped int `json:"skipped"`
+	Total     int `json:"total"`
+	Success   int `json:"success"`
+	Failed    int `json:"failed"`
+	Skipped   int `json:"skipped"`
+	Remaining int `json:"remaining"`
 }
 
 // BatchGenerateDescriptions 批量为没有描述的链接生成描述
@@ -528,7 +529,7 @@ func (i *ItemIcon) BatchGenerateDescriptions(c *gin.Context) {
 
 	// 查找所有没有描述的项目
 	var items []models.ItemIcon
-	if err := global.Db.Raw("SELECT * FROM item_icon WHERE (description IS NULL OR TRIM(description) = '') AND deleted_at IS NULL").Scan(&items).Error; err != nil {
+	if err := global.Db.Raw("SELECT * FROM item_icon WHERE user_id = ? AND (description IS NULL OR TRIM(description) = '') AND deleted_at IS NULL LIMIT 20", userInfo.ID).Scan(&items).Error; err != nil {
 		apiReturn.Error(c, "查询失败: "+err.Error())
 		return
 	}
@@ -567,10 +568,10 @@ func (i *ItemIcon) BatchGenerateDescriptions(c *gin.Context) {
 		}
 
 		result.Success++
-		// 避免请求过快，延迟 1.5 秒
-		time.Sleep(1500 * time.Millisecond)
 	}
-
+	var remain int64
+	global.Db.Raw("SELECT COUNT(*) FROM item_icon WHERE user_id = ? AND (description IS NULL OR TRIM(description) = '') AND deleted_at IS NULL", userInfo.ID).Scan(&remain)
+	result.Remaining = int(remain)
 	apiReturn.SuccessData(c, result)
 }
 
