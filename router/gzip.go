@@ -56,7 +56,8 @@ func compressibleType(ct string) bool {
 
 func gzipMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if c.Request.Method == http.MethodHead || !strings.Contains(c.GetHeader("Accept-Encoding"), "gzip") {
+		// 静态资源走 http.FileServer(ServeContent)，与 gzip 包装不兼容（状态码错乱），跳过；只压 API/页面
+		if c.Request.Method == http.MethodHead || strings.HasPrefix(c.Request.URL.Path, "/assets/") || strings.HasPrefix(c.Request.URL.Path, "/static/") || !strings.Contains(c.GetHeader("Accept-Encoding"), "gzip") {
 			c.Next()
 			return
 		}
