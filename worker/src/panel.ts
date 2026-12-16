@@ -677,7 +677,7 @@ function isPrivateUrl(raw: string): boolean {
   }
 }
 
-const AI_TIMEOUT_MS = 30000
+const AI_TIMEOUT_MS = 90000
 
 async function callOpenAI(config: AIConfig, prompt: string, maxTokens = 120): Promise<string> {
   const base = (config.baseUrl || 'http://192.168.1.60:3001/v1').replace(/\/$/, '')
