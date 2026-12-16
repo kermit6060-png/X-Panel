@@ -2,7 +2,7 @@ import { get, post } from '@/utils/request'
 import { useAuthStore } from '@/store'
 
 export interface AiChatAction {
-  type: 'add_item' | 'delete_item' | 'move_item'
+  type: 'add_item' | 'delete_item' | 'move_item' | 'batch_fill'
   url?: string
   title?: string
   description?: string

@@ -3,7 +3,7 @@ import { nextTick, ref } from 'vue'
 import { NButton, NInput, useMessage } from 'naive-ui'
 import { aiChatBrief, aiChatStream } from '@/api/panel/aiChat'
 import type { AiChatAction, AiChatHit } from '@/api/panel/aiChat'
-import { deletes, edit, getSiteFavicon, moveBatch } from '@/api/panel/itemIcon'
+import { batchGenerateDescriptions, deletes, edit, getSiteFavicon, moveBatch } from '@/api/panel/itemIcon'
 import { useAuthStore } from '@/store'
 
 const authStore = useAuthStore()
@@ -135,6 +135,14 @@ async function confirmAction(m: Msg) {
         throw new Error(res.msg || '添加失败')
       m.actionDone = `已添加《${a.title}》到「${a.groupName}」`
     }
+    else if (a.type === 'batch_fill') {
+      message.info('正在批量补描述，一批 20 个，请稍等…')
+      const res: any = await batchGenerateDescriptions()
+      if (res.code !== 0)
+        throw new Error(res.msg || '批量补描述失败')
+      const d = res.data || {}
+      m.actionDone = `本批补了 ${d.success ?? 0} 个描述${d.failed ? `，失败 ${d.failed} 个` : ''}${d.remaining ? `，还剩 ${d.remaining} 个没描述，再说一次「批量处理」继续` : '，全部补完了'}`
+    }
     else if (a.type === 'delete_item' && a.itemId) {
       const res: any = await deletes([a.itemId])
       if (res.code !== 0)
@@ -160,6 +168,8 @@ async function confirmAction(m: Msg) {
 function actionText(a: AiChatAction) {
   if (a.type === 'add_item')
     return `添加《${a.title || a.url}》到分组「${a.groupName}」${a.description ? `，描述：${a.description}` : ''}`
+  if (a.type === 'batch_fill')
+    return '批量补描述：一批 20 个，确认后开始'
   if (a.type === 'delete_item')
     return `删除《${a.itemTitle}》`
   return `把《${a.itemTitle}》移到分组「${a.groupName}」`

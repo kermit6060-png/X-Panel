@@ -1253,6 +1253,35 @@ export function registerPanelRoutes(app: AppHono) {
     }
   })
 
+  // 批量补描述：一次最多 20 个，返回进度，前端可连点续跑
+  app.post('/api/panel/item/batchGenerateDescriptions', requireLogin, async (c) => {
+    const userId = c.get('user').id
+    const rows = await c.env.DB.prepare(
+      "SELECT id, title, url FROM item_icon WHERE user_id = ? AND deleted_at IS NULL AND (description IS NULL OR TRIM(description) = '') LIMIT 20",
+    ).bind(userId).all<any>()
+    const items = rows.results ?? []
+    const config = await getAIConfig(c.env, userId)
+    let success = 0
+    let failed = 0
+    for (const it of items) {
+      try {
+        const prompt = `请为以下网站生成一句简短的中文描述（15到20字，必须是完整的一句话，不要半截话，只输出描述本身，不要解释、不要加引号、不要加多余文字）：\n网址：${it.url}\n标题：${it.title}`
+        const description = normalizeDescription(await callAI(config, prompt))
+        if (!description)
+          throw new Error('empty')
+        await c.env.DB.prepare('UPDATE item_icon SET description = ? WHERE id = ? AND user_id = ?').bind(description, it.id, userId).run()
+        success++
+      }
+      catch {
+        failed++
+      }
+    }
+    const remain = await c.env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM item_icon WHERE user_id = ? AND deleted_at IS NULL AND (description IS NULL OR TRIM(description) = '')",
+    ).bind(userId).first<any>()
+    return ok(c, { total: items.length, success, failed, remaining: Number(remain?.n ?? 0) })
+  })
+
   app.post('/api/panel/itemIcon/importAppend', requireLogin, async (c) => {
     const body = await readJson(c)
     if (!body)
