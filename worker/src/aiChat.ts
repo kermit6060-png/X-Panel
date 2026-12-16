@@ -427,6 +427,8 @@ export function registerAiChatRoutes(app: AppHono) {
             emit({ text: TOOL_LABELS[call.tool] ?? '处理中' })
           const result = await runTool(call.tool, call.args ?? {})
             transcript += `助手：{"tool":${JSON.stringify(call.tool)}}\n工具结果：${result}\n`
+          if (step >= 2)
+            transcript += '（已查到足够信息，下一轮必须输出 final 回答，不要再调工具。）\n'
             continue
           }
           reply = String(call.final ?? '').trim()
