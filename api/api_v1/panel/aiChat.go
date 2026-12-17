@@ -231,7 +231,6 @@ type chatCtx struct {
 	hits       []aiChatHit
 }
 
-
 // 常见别名：用户说人话，站名是英文/简称
 var siteAliases = map[string][]string{
 	"百度": {"baidu"}, "必应": {"bing"}, "谷歌": {"google"}, "油管": {"youtube"},
@@ -334,7 +333,6 @@ func (cc *chatCtx) duplicates() [][2]aiChatHit {
 	return out
 }
 
-
 // vecsLazy 语义向量按需加载：闲聊/计数不触发 embedding，找站时才建
 func (cc *chatCtx) vecsLazy() map[int][]float64 {
 	if cc.vecs == nil {
@@ -381,7 +379,7 @@ func (cc *chatCtx) runTool(name string, args map[string]any) string {
 		}
 		var sb strings.Builder
 		for _, h := range hits {
-			fmt.Fprintf(&sb, "id=%d 《%s》 %s 分组=%s(%d) %s\n", h.ID, h.Title, h.URL, h.GroupName, h.GroupID, h.Desc)
+			fmt.Fprintf(&sb, "id=%d 《%s》 %s 分组=%s %s\n", h.ID, h.Title, h.URL, h.GroupName, h.Desc)
 		}
 		return sb.String()
 	case "find_duplicates":
@@ -401,7 +399,7 @@ func (cc *chatCtx) runTool(name string, args map[string]any) string {
 		want := normalizeURLForDup(u)
 		for _, it := range cc.items {
 			if normalizeURLForDup(it.Url) == want {
-				return fmt.Sprintf("已存在：《%s》 id=%d 在分组「%s」(%d)，网址 %s。不要重复添加；如需换分组用 move_item 并向用户说明。", it.Title, it.ID, cc.groupNames[it.ItemIconGroupId], it.ItemIconGroupId, it.Url)
+				return fmt.Sprintf("已存在：《%s》 id=%d 在分组「%s」，网址 %s。不要重复添加；已在用户要的分组时直说已经在该组、不用添加也不用移动，绝不说已准备好移动/添加申请；如需换分组用 move_item 并向用户说明。", it.Title, it.ID, cc.groupNames[it.ItemIconGroupId], it.Url)
 			}
 		}
 		return "不存在，可以添加。添加前请用 classify_url 归类。"
@@ -496,7 +494,9 @@ const chatSystemPrompt = `你是 X-Panel 导航面板的 AI 助手，帮用户�
 9. 通用问题最多联网查一次就必须 final，不要连环搜索。
 10. final 必须是给用户的最终答案本身，绝不能写“我正在用某工具查/查完再推荐”这类过程话；没查完就继续调工具，查完直接给结论。
 11. action 只能是 add_item/delete_item/move_item/batch_fill 四种，没有写操作就不要带 action 字段。
-12. 用户追问/纠正时，按他最新一句的意思答，不要重复上一轮的框架。`
+12. 用户追问/纠正时，按他最新一句的意思答，不要重复上一轮的框架。
+13. 回复用户时分组只写名字，绝不带数字 id（如不要写「谷歌 95」）；id 只用于工具参数。
+14. 天气/新闻/股价等实时信息：用户没给城市就先问城市，给了就 web_search 查（如 "<city> weather today"），绝不说无法获取实时信息。`
 
 // AIChat POST /panel/ai/chat
 func (a *ItemIcon) AIChat(c *gin.Context) {
@@ -614,6 +614,12 @@ func (a *ItemIcon) AIChat(c *gin.Context) {
 			reply = fmt.Sprintf("查过了，有 %d 组重复站。说「列出重复」我把它们列出来，你确认后逐个删。", dupGroups)
 		}
 		intentDone = true
+	case regexp.MustCompile(`^(今天|明天|现在)?天气(怎么样|如何)?[？?。]?$`).MatchString(strings.TrimSpace(lastMsg)):
+		reply = "你想查哪个城市的天气？告诉我城市，我马上联网查。"
+		intentDone = true
+	case regexp.MustCompile(`(死链|检测链接|链接打不开)`).MatchString(lastMsg):
+		reply = cc.checkLinks(50)
+		intentDone = true
 	}
 	for step := 0; !intentDone && step < 8; step++ {
 		raw, err := callAIWithTokens(config.chatConfig(), transcript.String()+"助手：", 600)
@@ -692,6 +698,10 @@ func (a *ItemIcon) AIChat(c *gin.Context) {
 							if _, ok := cc.groupNames[act.GroupID]; !ok {
 								break
 							}
+							if it.ItemIconGroupId == act.GroupID {
+								reply = fmt.Sprintf("《%s》已经在「%s」组了，不用添加，也不用移动。", it.Title, cc.groupNames[act.GroupID])
+								break
+							}
 							act.GroupName = cc.groupNames[act.GroupID]
 						}
 						action = act
@@ -704,7 +714,7 @@ func (a *ItemIcon) AIChat(c *gin.Context) {
 	if reply == "" {
 		reply = "我查了几轮还没得出结论，换个说法再问我一次。"
 	}
-	hits := cc.hits
+	hits := filterHitsByReply(reply, cc.hits)
 	if hits == nil {
 		hits = []aiChatHit{}
 	}
@@ -717,6 +727,34 @@ func (a *ItemIcon) AIChat(c *gin.Context) {
 	}})
 }
 
+// filterHitsByReply 卡片只留正文真正提到的站，并按正文出现顺序排；
+// 正文没提的检索命中不挂卡，避免卡片与回答对不上、指代错位。
+func filterHitsByReply(reply string, hits []aiChatHit) []aiChatHit {
+	lower := strings.ToLower(reply)
+	type ranked struct {
+		hit aiChatHit
+		pos int
+	}
+	var kept []ranked
+	for _, h := range hits {
+		pos := -1
+		if h.Title != "" {
+			pos = strings.Index(lower, strings.ToLower(h.Title))
+		}
+		if pos < 0 && h.URL != "" {
+			pos = strings.Index(lower, strings.ToLower(h.URL))
+		}
+		if pos >= 0 {
+			kept = append(kept, ranked{h, pos})
+		}
+	}
+	sort.SliceStable(kept, func(i, j int) bool { return kept[i].pos < kept[j].pos })
+	out := []aiChatHit{}
+	for _, k := range kept {
+		out = append(out, k.hit)
+	}
+	return out
+}
 
 // webSearch 联网搜索（Bing RSS，无需 key）；失败返回提示，模型据此如实说明
 func webSearch(query string) string {
@@ -757,7 +795,6 @@ func webSearch(query string) string {
 	}
 	return "联网搜索结果：\n" + sb.String()
 }
-
 
 // checkLinks 死链检测：并发探活，返回打不开的站
 func (cc *chatCtx) checkLinks(limit int) string {
@@ -802,9 +839,9 @@ func (cc *chatCtx) checkLinks(limit int) string {
 		}
 	}
 	if len(bad) == 0 {
-		return fmt.Sprintf("检测了 %d 个站，全部能打开。", len(items))
+		return fmt.Sprintf("本批检测了 %d/%d 个站，全部能打开。", len(items), len(cc.items))
 	}
-	return fmt.Sprintf("检测了 %d 个站，%d 个打不开（可能是死链，也可能是对方挡探活）：\n%s", len(items), len(bad), strings.Join(bad, "\n"))
+	return fmt.Sprintf("本批检测了 %d/%d 个站，%d 个打不开（可能是死链，也可能是对方挡探活）：\n%s", len(items), len(cc.items), len(bad), strings.Join(bad, "\n"))
 }
 
 // fetchPageText 抓页面正文摘录供模型总结
@@ -868,7 +905,6 @@ func (cc *chatCtx) similarTo(query string) string {
 	}
 	return sb.String()
 }
-
 
 // hasIcon Icon 字段不落库（gorm:"-"），从 IconJson 解析判断
 func hasIcon(it models.ItemIcon) bool {
