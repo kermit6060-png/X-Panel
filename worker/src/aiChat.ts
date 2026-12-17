@@ -87,7 +87,7 @@ const SYSTEM_PROMPT = `你是 π-Panel 导航面板的 AI 助手，帮用户管�
 - group_items {"groupId":数字}：列某分组全部站
 - web_search {"query":"英文关键词"}：联网搜索（收藏里没有相关站时用，推荐当下权威网站）
 - health_report：收藏健康报告（无描述/无图标/重复统计，整理建议用）
-- check_links {"limit":50}：检测死链（逐个探活，limit 默认50最大200）
+- check_links {"limit":20}：检测死链（逐个探活，一批20）
 - fetch_page {"url":"网址"}：抓页面正文摘录（总结这个站/这篇文章时用）
 - similar_to {"query":"站名"}：找与某站最相似的收藏
 写操作 action（用户确认后才执行）：
@@ -107,7 +107,9 @@ const SYSTEM_PROMPT = `你是 π-Panel 导航面板的 AI 助手，帮用户管�
 9. 通用问题最多联网查一次就必须 final，不要连环搜索。
 10. final 必须是给用户的最终答案本身，绝不能写“我正在用某工具查/查完再推荐”这类过程话；没查完就继续调工具，查完直接给结论。
 11. action 只能是 add_item/delete_item/move_item/batch_fill 四种，没有写操作就不要带 action 字段。
-12. 用户追问/纠正时，按他最新一句的意思答，不要重复上一轮的框架。`
+12. 用户追问/纠正时，按他最新一句的意思答，不要重复上一轮的框架。
+13. 回复用户时分组只写名字，绝不带数字 id（如不要写「谷歌 95」）；id 只用于工具参数。
+14. 天气/新闻/股价等实时信息：用户没给城市就先问城市，给了就 web_search 查（如 "<city> weather today"），绝不说无法获取实时信息。`
 
 
 const TOOL_LABELS: Record<string, string> = {
@@ -136,6 +138,22 @@ function editDistance(a: string[], b: string[]): number {
     }
   }
   return d[a.length][b.length]
+}
+
+
+// 卡片只留正文真正提到的站，并按正文出现顺序排，避免卡片与回答对不上
+export function filterHitsByReply<T extends { title: string, url: string }>(reply: string, hits: T[]): T[] {
+  const lower = reply.toLowerCase()
+  return hits
+    .map((h) => {
+      let pos = h.title ? lower.indexOf(h.title.toLowerCase()) : -1
+      if (pos < 0 && h.url)
+        pos = lower.indexOf(h.url.toLowerCase())
+      return { h, pos }
+    })
+    .filter(x => x.pos >= 0)
+    .sort((a, b) => a.pos - b.pos)
+    .map(x => x.h)
 }
 
 export function registerAiChatRoutes(app: AppHono) {
@@ -255,6 +273,29 @@ export function registerAiChatRoutes(app: AppHono) {
         return out
       }
 
+
+      // 死链一批最多 20：CF 单次调用子请求上限 50，留余量给模型调用
+      async function checkLinks(limit: number): Promise<string> {
+        if (limit <= 0 || limit > 20)
+          limit = 20
+        const subset = items.slice(0, limit)
+        const bad: string[] = []
+        for (let s = 0; s < subset.length; s += 10) {
+          await Promise.all(subset.slice(s, s + 10).map(async (it) => {
+            try {
+              const resp = await fetch(it.url, { method: 'HEAD', headers: { 'User-Agent': 'Mozilla/5.0' } })
+              if (resp.status >= 400)
+                bad.push(`《${it.title}》id=${it.id} ${it.url} 状态=${resp.status}`)
+            }
+            catch {
+              bad.push(`《${it.title}》id=${it.id} ${it.url} 状态=0`)
+            }
+          }))
+        }
+        return bad.length
+          ? `本批检测了 ${subset.length}/${items.length} 个站，${bad.length} 个打不开（可能是死链，也可能是对方挡探活）：\n${bad.join('\n')}`
+          : `本批检测了 ${subset.length}/${items.length} 个站，全部能打开。`
+      }
       async function runTool(name: string, args: any): Promise<string> {
         const str = (k: string) => String(args?.[k] ?? '')
         const num = (k: string) => Number(args?.[k] ?? 0)
@@ -269,7 +310,7 @@ export function registerAiChatRoutes(app: AppHono) {
             lastHits = await searchSites(str('query'))
             if (!lastHits.length)
               return '没有找到相关收藏'
-            return lastHits.map(h => `id=${h.id} 《${h.title}》 ${h.url} 分组=${h.groupName}(${h.groupId}) ${h.description}`).join('\n')
+            return lastHits.map(h => `id=${h.id} 《${h.title}》 ${h.url} 分组=${h.groupName} ${h.description}`).join('\n')
           }
           case 'find_duplicates': {
             const dups = duplicates()
@@ -282,7 +323,7 @@ export function registerAiChatRoutes(app: AppHono) {
             const want = normalizeUrlForDup(str('url'))
             const found = items.find(i => normalizeUrlForDup(i.url) === want)
             return found
-              ? `已存在：《${found.title}》 id=${found.id} 在分组「${groupNames.get(found.gid)}」(${found.gid})，网址 ${found.url}。不要重复添加；如需换分组用 move_item 并向用户说明。`
+              ? `已存在：《${found.title}》 id=${found.id} 在分组「${groupNames.get(found.gid)}」，网址 ${found.url}。不要重复添加；已在用户要的分组时直说已经在该组、不用添加也不用移动，绝不说已准备好移动/添加申请；如需换分组用 move_item 并向用户说明。`
               : '不存在，可以添加。添加前请用 classify_url 归类。'
           }
           case 'classify_url': {
@@ -304,28 +345,8 @@ export function registerAiChatRoutes(app: AppHono) {
             const noIcon = items.filter((i) => { try { const ic = JSON.parse(i.iconJson || '{}'); return !ic.src && !ic.text } catch { return true } }).length
             return `收藏健康报告：共${items.length}站；无描述${noDesc}站；无图标${noIcon}站；重复${duplicates().length}组。分组大小见 list_groups。`
           }
-          case 'check_links': {
-            let limit = num('limit')
-            if (limit <= 0 || limit > 200)
-              limit = 50
-            const subset = items.slice(0, limit)
-            const bad: string[] = []
-            for (let s = 0; s < subset.length; s += 10) {
-              await Promise.all(subset.slice(s, s + 10).map(async (it) => {
-                try {
-                  const resp = await fetch(it.url, { method: 'HEAD', headers: { 'User-Agent': 'Mozilla/5.0' } })
-                  if (resp.status >= 400)
-                    bad.push(`《${it.title}》id=${it.id} ${it.url} 状态=${resp.status}`)
-                }
-                catch {
-                  bad.push(`《${it.title}》id=${it.id} ${it.url} 状态=0`)
-                }
-              }))
-            }
-            return bad.length
-              ? `检测了 ${subset.length} 个站，${bad.length} 个打不开（可能是死链，也可能是对方挡探活）：\n${bad.join('\n')}`
-              : `检测了 ${subset.length} 个站，全部能打开。`
-          }
+          case 'check_links':
+            return checkLinks(num('limit'))
           case 'fetch_page': {
             try {
               const resp = await fetch(str('url'), { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' } })
@@ -437,6 +458,15 @@ export function registerAiChatRoutes(app: AppHono) {
         reply = dupGroups === 0 ? '查过了，没有重复的站。' : `查过了，有 ${dupGroups} 组重复站。说「列出重复」我把它们列出来，你确认后逐个删。`
         intentDone = true
       }
+      else if (/^(今天|明天|现在)?天气(怎么样|如何)?[？?。]?$/.test(lastMsg.trim())) {
+        reply = '你想查哪个城市的天气？告诉我城市，我马上联网查。'
+        intentDone = true
+      }
+      else if (/(死链|检测链接|链接打不开)/.test(lastMsg)) {
+        emit({ text: '正在检测死链' })
+        reply = await checkLinks(20)
+        intentDone = true
+      }
       try {
         for (let step = 0; !intentDone && step < 8; step++) {
           const raw = await callAI(chatConfigOf(config), `${transcript}助手：`, 600)
@@ -500,6 +530,10 @@ export function registerAiChatRoutes(app: AppHono) {
                 if (act.type === 'move_item') {
                   if (!act.groupId || !groupNames.has(act.groupId))
                     break
+                  if (found.gid === act.groupId) {
+                    reply = `《${found.title}》已经在「${groupNames.get(act.groupId)}」组了，不用添加，也不用移动。`
+                    break
+                  }
                   act.groupName = groupNames.get(act.groupId)
                 }
                 action = act
@@ -514,7 +548,7 @@ export function registerAiChatRoutes(app: AppHono) {
       }
       if (!reply)
         reply = '我查了几轮还没得出结论，换个说法再问我一次。'
-      return { reply, hits: lastHits, action }
+      return { reply, hits: filterHitsByReply(reply, lastHits), action }
     }
     if (!stream) {
       try {
