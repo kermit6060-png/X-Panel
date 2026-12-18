@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/url"
 	"os"
 	"regexp"
@@ -563,6 +564,7 @@ func NewsSearch(ctx context.Context, q string) []NewsRow {
 	for _, src := range sources {
 		r, err := SafeFetch(ctx, src, SafeFetchOptions{MaxBytes: 300 * 1024, Timeout: 12 * time.Second})
 		if err != nil {
+			log.Printf("[ai-news] fetch failed src=%s err=%v", src, err)
 			continue
 		}
 		type row struct {
