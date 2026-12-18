@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 const (
@@ -65,6 +66,11 @@ func NormalizeChange(raw any) *Change {
 	if v := pick("group_name", "target_group", "to_group", "group"); v != nil {
 		if _, isNum := v.(float64); !isNum {
 			c.GroupName = cleanText(v, 40)
+		}
+	}
+	if v := pick("item_name", "item_title", "site", "site_name", "target"); v != nil {
+		if _, isNum := v.(float64); !isNum {
+			c.ItemName = cleanText(v, 60)
 		}
 	}
 	if v := pick("url", "new_url"); v != nil {
@@ -147,6 +153,14 @@ func ValidateChanges(rawList any, ctx ValidateCtx) (accepted []Change, rejected 
 			snap = &Snapshot{Title: item.Title, URL: item.URL, Description: item.Description, GID: item.GID, GroupName: d.GroupNames[item.GID], IconJSON: item.IconJSON}
 		}
 		if c.Op == "delete" || c.Op == "move" || c.Op == "edit" {
+			// v3.4：模型给的 item_id 不可信（弱模型会编 id）。有站名时以站名为准核对/修复 id。
+			if fixed, why := repairItemID(d, c, item, hasItem); why != "" {
+				reject(why)
+				continue
+			} else if fixed.ID != 0 {
+				item, hasItem = fixed, true
+				snap = &Snapshot{Title: item.Title, URL: item.URL, Description: item.Description, GID: item.GID, GroupName: d.GroupNames[item.GID], IconJSON: item.IconJSON}
+			}
 			if !hasItem {
 				reject(fmt.Sprintf("找不到 id=%d 的站", c.ItemID))
 				continue
@@ -332,7 +346,15 @@ func groupByName(d *PanelData, name string) (int, bool) {
 	if len(exact) == 0 && len(fold) == 1 {
 		return fold[0], true
 	}
-	return 0, len(exact)+len(fold) > 1
+	if len(exact)+len(fold) > 1 {
+		return 0, true
+	}
+	// v3.4：繁简、同义词、拼音、部分匹配、错一个字（人工智能 → 人工智慧）。唯一才算，多个候选按“重名”处理
+	id, _, amb := ResolveGroup(d, name)
+	if id != 0 {
+		return id, true
+	}
+	return 0, amb
 }
 
 // groupsNamedIn 用户原话里点名的分组（按名字出现；短名被长名包含时只算长名，如「AI」与「AI 工具」）
@@ -342,6 +364,8 @@ func groupsNamedIn(d *PanelData, text string) map[int]bool {
 		return out
 	}
 	lower := strings.ToLower(text)
+	simpText := alnumLower(text)
+	canonText := CanonName(simpText)
 	type hit struct {
 		id   int
 		name string
@@ -357,6 +381,11 @@ func groupsNamedIn(d *PanelData, text string) map[int]bool {
 		}
 		if strings.Contains(lower, n) {
 			hits = append(hits, hit{g.ID, n})
+			continue
+		}
+		// v3.4：繁简/同义词写法（用户说「人工智能」，分组叫「人工智慧」）
+		if ct := CanonName(NormName(g.Title)); runeLen(ct) >= 2 && canonMentioned(canonText, simpText, ct) {
+			hits = append(hits, hit{g.ID, ct})
 		}
 	}
 	for _, h := range hits {
@@ -430,4 +459,78 @@ func namedList(d *PanelData, named map[int]bool) string {
 		}
 	}
 	return strings.Join(parts, "或")
+}
+
+// alnumLower 繁转简、小写、只留字母数字（不去尾巴词，用于在整句里找分组名）
+func alnumLower(s string) string {
+	var b strings.Builder
+	for _, r := range ToSimplified(strings.ToLower(s)) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// canonMentioned 规范名 ct 是否在整句里被提到。纯英文规范名（如 ai）只认中文同义词写法，
+// 避免「gmail」里的 ai 被当成点名了「AI」分组。
+func canonMentioned(canonText, simpText, ct string) bool {
+	if !isASCIIWord(ct) {
+		return strings.Contains(canonText, ct)
+	}
+	for _, g := range fuzzySynonyms {
+		if g[0] != ct {
+			continue
+		}
+		for _, w := range g[1:] {
+			if !isASCIIWord(w) && strings.Contains(simpText, w) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// repairItemID 核对模型给的 item_id 和站名（delete/move 的 title、或 item_name）。
+// 返回 (修复后的站, "") / (Item{}, "") 不用修 / (_, 拒绝原因)。
+//   - id 有效、站名对得上 → 不动
+//   - id 有效、站名对不上：站名能唯一确定另一个站 → 改用那个站；否则拒绝（不让模型编的 id 删错站）
+//   - id 无效（或没给）：站名能唯一确定 → 用它；多个候选 → 拒绝并列出候选；找不到 → 拒绝
+func repairItemID(d *PanelData, c *Change, item Item, hasItem bool) (Item, string) {
+	name := strings.TrimSpace(c.ItemName)
+	if name == "" && (c.Op == "delete" || c.Op == "move") {
+		name = strings.TrimSpace(deref(c.Title))
+	}
+	if name == "" {
+		return Item{}, ""
+	}
+	if hasItem {
+		if sc, _ := FuzzyScore(name, item.Title); sc >= FuzzyMinScore {
+			return Item{}, ""
+		}
+		if strings.EqualFold(searchHost(item.URL), strings.ToLower(name)) {
+			return Item{}, ""
+		}
+	}
+	it, ms, ok := ResolveItem(d, name)
+	if ok && len(ms) > 0 && ms[0].Score >= ItemSureScore {
+		return it, ""
+	}
+	if hasItem {
+		return Item{}, fmt.Sprintf("id=%d 是《%s》，和站名「%s」对不上，没有执行", c.ItemID, item.Title, name)
+	}
+	if len(ms) > 1 {
+		var names []string
+		for i, m := range ms {
+			if i >= 5 {
+				break
+			}
+			names = append(names, "《"+m.Item.Title+"》")
+		}
+		return Item{}, fmt.Sprintf("有多个站像「%s」：%s，请说清楚是哪一个", name, strings.Join(names, "、"))
+	}
+	if len(ms) == 1 {
+		return Item{}, fmt.Sprintf("没有叫「%s」的站，最接近的是《%s》，请确认", name, ms[0].Item.Title)
+	}
+	return Item{}, fmt.Sprintf("收藏里找不到「%s」", name)
 }

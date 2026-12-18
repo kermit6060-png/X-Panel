@@ -492,3 +492,31 @@ func Restore(db *gorm.DB, userID int, ids []int) int {
 	}
 	return n
 }
+
+// PurgeItems 从回收站彻底删除（物理删除）。只处理回收站里有记录、属于本人、且确实处于软删状态的站。
+func PurgeItems(db *gorm.DB, userID int, ids []int) int {
+	n := 0
+	for i, id := range ids {
+		if i >= 200 || id <= 0 {
+			continue
+		}
+		var t models.SmartTrash
+		db.Where("user_id = ? AND item_id = ?", userID, id).Limit(1).Find(&t)
+		if t.ItemId == 0 {
+			continue
+		}
+		_ = db.Transaction(func(tx *gorm.DB) error {
+			res := tx.Unscoped().Where("id = ? AND user_id = ? AND deleted_at IS NOT NULL", id, userID).Delete(&models.ItemIcon{})
+			if res.Error != nil {
+				return res.Error
+			}
+			tx.Where("item_id = ? AND user_id = ?", id, userID).Delete(&models.SmartTrash{})
+			if res.RowsAffected == 1 {
+				tx.Unscoped().Where("user_id = ? AND item_id = ?", userID, id).Delete(&models.ItemEmbedding{})
+				n++
+			}
+			return nil
+		})
+	}
+	return n
+}

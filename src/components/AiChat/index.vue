@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NButton, NCheckbox, NInput, useMessage } from 'naive-ui'
-import { aiChatBrief, aiChatSession, aiChatStream, aiClaimProposal, aiReportProposal, aiUndoProposal } from '@/api/panel/aiChat'
-import type { AiChange, AiChatBrief, AiExecItem, AiProposal, AiSite } from '@/api/panel/aiChat'
+import { aiChatBrief, aiChatSession, aiChatSessions, aiChatStream, aiClaimProposal, aiDeleteSession, aiReportProposal, aiUndoProposal } from '@/api/panel/aiChat'
+import type { AiChange, AiChatBrief, AiExecItem, AiProposal, AiSessionBrief, AiSite } from '@/api/panel/aiChat'
 import { batchGenerateDescriptions, deletes, edit, getSiteFavicon, moveBatch } from '@/api/panel/itemIcon'
 // sun-panel 的分组接口；如果你的项目里名字不同，改这一行即可（只有“新建分组”用到）
 import { edit as editGroup } from '@/api/panel/itemIconGroup'
@@ -28,7 +28,11 @@ function onAiAsk(e: any) {
 onMounted(() => {
   window.addEventListener('xpanel:ai-ask', onAiAsk)
   window.addEventListener(AUTH_ACTIVE_SESSION_CHANGED_EVENT, resetForAuthChange)
-  syncProposalStatus()
+  // v3.4：本地缓存丢了（清缓存、别的标签页覆盖、换浏览器窗口）但会话还在：从服务端把对话和确认卡原样恢复
+  if (sessionId && authStore.token && !msgs.value.some(m => m.role === 'user'))
+    loadSession(sessionId, true)
+  else
+    syncProposalStatus()
 })
 const fabPos = ref<{ x: number, y: number } | null>(null)
 try {
@@ -267,10 +271,98 @@ watch(() => authStore.token, (next, prev) => {
 
 function resetChat() {
   abortCtrl?.abort()
+  // v3.4：旧对话保存在服务端，「历史」里随时能打开（QA：新对话把旧会话直接丢了）
   sessionId = null
   localStorage.removeItem(SESSION_KEY)
   msgs.value = [defaultGreeting()]
+  showHistory.value = false
   loadBrief(true).then(() => saveMsgs())
+}
+
+// ---------------- 对话历史（v3.4） ----------------
+const showHistory = ref(false)
+const historyLoading = ref(false)
+const sessions = ref<AiSessionBrief[]>([])
+const currentSid = ref<string | null>(null)
+async function toggleHistory() {
+  showHistory.value = !showHistory.value
+  currentSid.value = sessionId
+  if (!showHistory.value)
+    return
+  historyLoading.value = true
+  const ep = authEpoch
+  try {
+    const r: any = await aiChatSessions()
+    if (ep === authEpoch)
+      sessions.value = r?.code === 0 ? (r.data?.sessions ?? []) : []
+  }
+  catch {
+    sessions.value = []
+  }
+  finally {
+    historyLoading.value = false
+  }
+}
+function timeOf(ms: number) {
+  const d = new Date(ms)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+/** 服务端会话 → 本地消息（含确认卡、每条结果、最终状态；已处理的卡不会复活成「确认」） */
+function msgsFromServer(list: Array<{ role: 'user' | 'assistant', content: string, meta?: any }>): Msg[] {
+  const out: Msg[] = []
+  for (const r of list) {
+    const m: Msg = { id: newId(), role: r.role, content: r.content }
+    const meta = r.meta || {}
+    if (r.role === 'assistant' && meta.proposal && Array.isArray(meta.proposal.changes)) {
+      const st = String(meta.proposalStatus || meta.proposal.status || 'pending')
+      m.proposal = { ...meta.proposal, status: st }
+      m.selected = meta.proposal.changes.map((c: AiChange) => c.index)
+      m.pstate = st === 'pending' ? 'pending' : st === 'cancelled' ? 'cancelled' : 'done'
+      if (Array.isArray(meta.proposalResults))
+        m.results = meta.proposalResults.map((x: any) => ({ index: x.index, ok: x.ok, error: x.error, undone: x.undone }))
+      if (st === 'executing')
+        m.notice = meta.proposalRetry ? '这张卡执行到一半没有完成，可以再点一次确认（已生效的条目不会重复执行）' : STATUS_NOTICE.executing
+      if (st === 'executing' && meta.proposalRetry)
+        m.pstate = 'pending'
+    }
+    out.push(m)
+  }
+  return out
+}
+async function loadSession(id: string, silent = false) {
+  const ep = authEpoch
+  try {
+    const r: any = await aiChatSession(id)
+    if (ep !== authEpoch)
+      return
+    if (r?.code !== 0) {
+      if (!silent)
+        message.warning(r?.msg || '这段对话打不开了')
+      return
+    }
+    const list = msgsFromServer(r.data?.messages ?? [])
+    abortCtrl?.abort()
+    sessionId = id
+    msgs.value = list.length ? list : [defaultGreeting()]
+    showHistory.value = false
+    saveMsgs()
+    scrollBottom()
+  }
+  catch {
+    if (!silent)
+      message.error('读取历史失败')
+  }
+}
+async function deleteSession(id: string) {
+  const r: any = await aiDeleteSession(id).catch(() => null)
+  if (r?.code !== 0) {
+    message.warning(r?.msg || '删除失败')
+    return
+  }
+  sessions.value = sessions.value.filter(x => x.id !== id)
+  if (sessionId === id)
+    resetChat()
 }
 
 // ---------------- 发送 ----------------
@@ -350,6 +442,26 @@ function setProposal(m: Msg, p: AiProposal) {
 type Undo = () => Promise<void>
 const undoMap = new WeakMap<object, Array<{ index: number, undo: Undo }>>()
 let undoTimer: ReturnType<typeof setTimeout> | undefined
+
+/** 文字图标（与服务端 LetterAvatar 一致）：中文取首字，英文取前两个字母 */
+function letterIcon(title: string, url: string) {
+  const pick = (s: string) => {
+    const t = (s || '').trim()
+    const han = /^[^A-Za-z0-9\u4E00-\u9FFF]*([\u4E00-\u9FFF])/.exec(t)
+    const lat = /^[^A-Za-z0-9\u4E00-\u9FFF]*([A-Za-z0-9]{1,2})/.exec(t)
+    if (han && (!lat || t.indexOf(han[1]) < t.indexOf(lat[1])))
+      return han[1]
+    if (lat)
+      return lat[1][0].toUpperCase() + lat[1].slice(1).toLowerCase()
+    return ''
+  }
+  let host = ''
+  try {
+    host = new URL(url).hostname.replace(/^www\./, '')
+  }
+  catch {}
+  return { itemType: 1, src: '', text: pick(title) || pick(host) || '站', backgroundColor: '#00000000', scale: 0 }
+}
 
 function iconOf(json?: string) {
   try {
@@ -652,7 +764,7 @@ async function confirmProposal(m: Msg) {
       const c = changesByIndex.get(x.index)
       // 添加：把新站直接放进首页对应分组，不等整表刷新（服务器慢时整表刷新要几十秒，QA r5）
       const item = x.op === 'add' && x.itemId && c
-        ? { id: x.itemId, title: c.title || c.url || '', url: c.url || '', description: c.description || '', itemIconGroupId: x.groupId, icon: { ...iconOf(), src: '' } }
+        ? { id: x.itemId, title: c.title || c.url || '', url: c.url || '', description: c.description || '', itemIconGroupId: x.groupId, icon: letterIcon(c.title || '', c.url || '') }
         : undefined
       ops.push({ op: x.op, itemId: x.itemId, groupId: x.groupId, fromGroupId: x.fromGroupId, item })
       if (x.op === 'add' && x.itemId && c)
@@ -685,13 +797,20 @@ async function confirmProposal(m: Msg) {
       results.push({ index: c.index, ok: false, error: e?.message || '失败' })
     }
   }
+  // v3.4：选中的每一条都必须有结果；服务端没返回的记为失败（QA P0：部分生效却显示全部成功）
+  for (const idx of m.selected ?? []) {
+    if (!results.some(r => r.index === idx))
+      results.push({ index: idx, ok: false, error: '没有拿到这一条的执行结果，请刷新核对' })
+  }
   m.status = ''
   m.results = results
   m.pstate = 'done'
+  if (claim.data?.status === 'partial' || claim.data?.status === 'failed')
+    m.notice = claim.data.status === 'partial' ? '只有部分条目生效，失败的条目见上面的 ✗' : '这张卡没有任何条目生效'
   // 先落盘：即使回报还没成功就刷新，也不会把已执行的卡复活成「确认」
   saveMsgs()
-  if (ops.length)
-    notifyItemsChanged(ops)
+  // 无论成败都通知首页刷新（失败也可能部分写库），所有标签页同步
+  notifyItemsChanged(ops)
   const okN = results.filter(r => r.ok).length
   if (!results.length)
     message.warning('没有可执行的条目')
@@ -720,8 +839,14 @@ async function confirmProposal(m: Msg) {
 /** 服务端新建的站没有图标：后台补抓网站图标，失败不影响（只改这一条自己的图标，整条提交原字段） */
 async function fillFavicon(itemId: number, c: AiChange) {
   try {
-    const fav: any = await getSiteFavicon(c.url || '')
-    const src = fav?.code === 0 ? fav.data?.iconUrl : ''
+    let src = ''
+    // v3.4：抓不到先等一下再试一次（偶发缺图标）；仍然没有就保留服务端给的文字图标
+    for (let i = 0; i < 2 && !src; i++) {
+      if (i)
+        await sleep(1500)
+      const fav: any = await getSiteFavicon(c.url || '').catch(() => null)
+      src = fav?.code === 0 ? (fav.data?.iconUrl || '') : ''
+    }
     if (!src)
       return
     await edit({ id: itemId, title: c.title || c.url || '', url: c.url || '', description: c.description || '', itemIconGroupId: c.groupId || 0, icon: { ...iconOf(), src } } as any)
@@ -801,13 +926,36 @@ onBeforeUnmount(() => {
       <div class="ai-chat-head" title="按住拖动" @pointerdown="panelPointerDown">
         <span>AI 助手</span>
         <span class="ai-chat-head-btns">
-          <button class="ai-chat-close" title="新对话" @click="resetChat">
+          <button v-if="authStore.token" class="ai-chat-close" title="历史对话" @click="toggleHistory">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 14" /></svg>
+          </button>
+          <button class="ai-chat-close" title="新对话（旧对话保存在历史里）" @click="resetChat">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 2.6-6.4" /><polyline points="3 4 3 9 8 9" /></svg>
           </button>
           <button class="ai-chat-close" @click="open = false">
             ✕
           </button>
         </span>
+      </div>
+      <div v-if="showHistory" class="ai-chat-history">
+        <div class="ai-chat-history-head">
+          历史对话
+        </div>
+        <div v-if="historyLoading" class="ai-chat-history-empty">
+          加载中…
+        </div>
+        <div v-else-if="!sessions.length" class="ai-chat-history-empty">
+          还没有历史对话
+        </div>
+        <div v-for="h in sessions" v-else :key="h.id" class="ai-chat-history-row" :class="{ cur: h.id === currentSid }">
+          <button class="ai-chat-history-open" @click="loadSession(h.id)">
+            <span class="ai-chat-history-title">{{ h.title }}</span>
+            <span class="ai-chat-history-meta">{{ timeOf(h.updatedAt) }} · {{ h.count }} 条</span>
+          </button>
+          <button class="ai-chat-history-del" title="删除这段对话" @click="deleteSession(h.id)">
+            ✕
+          </button>
+        </div>
       </div>
       <div ref="listRef" class="ai-chat-list">
         <div v-for="(m, i) in msgs" :key="m.id || i" class="ai-chat-row" :class="m.role">
@@ -865,15 +1013,20 @@ onBeforeUnmount(() => {
               <div v-else-if="m.pstate === 'done' && !m.results?.length && !m.notice" class="ai-chat-done muted">
                 已处理
               </div>
-              <div v-if="m.role === 'assistant' && m.content && !m.streaming" class="ai-chat-action-btns">
-                <NButton size="small" @click="copyMsg(m.content, m.id || m.content)">{{ copiedId === (m.id || m.content) ? '已复制' : '复制' }}</NButton>
-                <NButton size="small" @click="retryLast">重试</NButton>
-              </div>
               <div v-if="m.canUndo" class="ai-chat-action-btns">
                 <NButton size="small" @click="undoProposal(m)">
                   撤销（10 秒内）
                 </NButton>
               </div>
+            </div>
+            <!-- v3.4：复制/重试对所有回答都显示（原来只在带确认卡的回答里有） -->
+            <div v-if="m.role === 'assistant' && m.content && !m.streaming && !m.greeting" class="ai-chat-action-btns ai-chat-msg-tools">
+              <button class="ai-chat-mini" @click="copyMsg(m.content, m.id || m.content)">
+                {{ copiedId === (m.id || m.content) ? '已复制' : '复制' }}
+              </button>
+              <button v-if="i === msgs.length - 1 && !sending" class="ai-chat-mini" @click="retryLast">
+                重试
+              </button>
             </div>
           </div>
         </div>
@@ -991,6 +1144,25 @@ onBeforeUnmount(() => {
   .ai-chat-head-btns { display: flex; gap: 8px; align-items: center; }
 .ai-chat-close { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.18); }
 }
+/* v3.4：历史对话、表格、消息工具条 */
+.ai-chat-history { max-height: 45%; overflow-y: auto; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,.45); background: rgba(255,255,255,.22); }
+.ai-chat-history-head { font-size: 12px; font-weight: 650; opacity: .7; margin-bottom: 6px; }
+.ai-chat-history-empty { font-size: 12.5px; opacity: .6; padding: 6px 0; }
+.ai-chat-history-row { display: flex; align-items: center; gap: 6px; border-radius: 10px; }
+.ai-chat-history-row.cur { background: rgba(124,92,255,.14); }
+.ai-chat-history-open { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 5px 8px; border: 0; background: none; color: inherit; cursor: pointer; text-align: left; border-radius: 10px; }
+.ai-chat-history-open:hover { background: rgba(255,255,255,.4); }
+.ai-chat-history-title { font-size: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-chat-history-meta { font-size: 11px; opacity: .55; }
+.ai-chat-history-del { border: 0; background: none; color: inherit; opacity: .45; cursor: pointer; font-size: 11px; padding: 4px; }
+.ai-chat-history-del:hover { opacity: .9; }
+.ai-chat-msg-tools { margin-top: 6px; }
+.ai-chat-mini { border: 1px solid rgba(124,92,255,.35); background: rgba(124,92,255,.08); color: inherit; border-radius: 999px; padding: 1px 9px; font-size: 11.5px; cursor: pointer; opacity: .8; }
+.ai-chat-mini:hover { opacity: 1; }
+.ai-md :deep(.ai-md-table) { overflow-x: auto; margin: 6px 0; }
+.ai-md :deep(table) { border-collapse: collapse; font-size: 12.5px; min-width: 100%; }
+.ai-md :deep(th), .ai-md :deep(td) { border: 1px solid rgba(124,92,255,.25); padding: 4px 7px; text-align: left; vertical-align: top; }
+.ai-md :deep(th) { background: rgba(124,92,255,.1); font-weight: 650; }
 /* v2 新增 */
 .ai-chat-row.assistant .ai-chat-bubble { white-space: normal; }
 .ai-chat-text.user-text { white-space: pre-wrap; }

@@ -74,6 +74,22 @@ export function aiChatSession(id: string) {
   return get<{ messages: Array<{ role: 'user' | 'assistant', content: string, meta?: any }> }>({ url: `/panel/ai/session/${id}` })
 }
 
+/** 对话历史（v3.4）：本人最近的会话，最新在前；访客为空 */
+export interface AiSessionBrief {
+  id: string
+  title: string
+  updatedAt: number
+  count: number
+}
+
+export function aiChatSessions() {
+  return get<{ sessions: AiSessionBrief[] }>({ url: '/panel/ai/sessions' })
+}
+
+export function aiDeleteSession(id: string) {
+  return post<null>({ url: `/panel/ai/session/${id}/delete`, data: {} })
+}
+
 /** 服务端执行的一条结果（claim 带 execute:true，QA r4） */
 export interface AiExecItem {
   index: number

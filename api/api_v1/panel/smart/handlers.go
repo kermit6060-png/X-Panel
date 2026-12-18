@@ -301,3 +301,33 @@ func (h *Handlers) TrashRestore(c *gin.Context) {
 	}
 	aichat.OK(c, gin.H{"restored": n, "items": items})
 }
+
+// TrashPurge POST /panel/smart/trash/purge {ids, confirm:true}（v3.4）
+// 回收站“彻底删除”：只限管理员；必须带 confirm:true（前端二次确认后才发）；只删回收站里确有记录、属于本人的站。
+// 物理删除 item_icon 行，不可恢复。
+func (h *Handlers) TrashPurge(c *gin.Context) {
+	w := h.Deps.Who(c)
+	if w.Guest || w.UserID <= 0 {
+		aichat.Fail(c, "请先登录")
+		return
+	}
+	if w.Role != aichat.RoleAdmin {
+		aichat.Fail(c, "只有管理员可以彻底删除")
+		return
+	}
+	db := h.db(c)
+	if db == nil {
+		return
+	}
+	var b struct {
+		IDs     []int `json:"ids"`
+		Confirm bool  `json:"confirm"`
+	}
+	readBody(c, &b)
+	if !b.Confirm {
+		aichat.Fail(c, "彻底删除需要二次确认")
+		return
+	}
+	n := PurgeItems(db, w.UserID, b.IDs)
+	aichat.OK(c, gin.H{"purged": n})
+}

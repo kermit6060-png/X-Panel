@@ -47,7 +47,47 @@ type ExecItem struct {
 // ErrForeignChange 卡片之外的站被改动：整批回滚
 var ErrForeignChange = errors.New("执行时检测到卡片之外的站被改动，已整批回滚，面板没有任何变化")
 
-func iconJSONFor(u string) string { h:=u; if i:=strings.Index(h,"://"); i>=0 { h=h[i+3:] }; if i:=strings.Index(h,"/"); i>=0 { h=h[:i] }; if h=="" { return defaultIconJSON }; return "{\"itemType\":2,\"src\":\"https://www.google.com/s2/favicons?domain="+h+"&sz=128\",\"text\":\"\",\"backgroundColor\":\"#00000000\",\"scale\":0}" }
+// iconJSONFor 服务端新建的站先给“文字图标”（站名前两个字，透明底由前端套强调色），保证网格里不会出现空白图标；
+// 前端随后补抓真实网站图标（多级回退，失败就保留文字图标）。v3.4：原来写死 Google s2 地址，国内打不开就是空白图标。
+func iconJSONFor(title, u string) string {
+	return fmt.Sprintf(`{"itemType":1,"src":"","text":%q,"backgroundColor":"#00000000","scale":0}`, LetterAvatar(title, u))
+}
+
+// LetterAvatar 文字图标的字：中文取前 1 个字，英文取前 2 个字母（首字母大写）；都没有就用域名
+func LetterAvatar(title, u string) string {
+	pick := func(s string) string {
+		var out []rune
+		for _, r := range strings.TrimSpace(s) {
+			if isHan(r) {
+				if len(out) == 0 {
+					return string(r)
+				}
+				break
+			}
+			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+				out = append(out, r)
+				if len(out) == 2 {
+					break
+				}
+				continue
+			}
+			if len(out) > 0 {
+				break
+			}
+		}
+		if len(out) == 0 {
+			return ""
+		}
+		return strings.ToUpper(string(out[:1])) + strings.ToLower(string(out[1:]))
+	}
+	if t := pick(title); t != "" {
+		return t
+	}
+	if t := pick(strings.TrimPrefix(searchHost(u), "www.")); t != "" {
+		return t
+	}
+	return "站"
+}
 const defaultIconJSON = `{"itemType":2,"src":"","text":"","backgroundColor":"#00000000","scale":0}`
 
 type itemState struct {
@@ -102,7 +142,7 @@ func ExecuteChanges(db *gorm.DB, userID int, changes []PublicChange) ([]ExecItem
 					break
 				}
 				it := models.ItemIcon{Title: deref(c.Title), Url: deref(c.URL), Description: deref(c.Description),
-					ItemIconGroupId: gid, UserId: uint(userID), IconJson: iconJSONFor(deref(c.URL)), Sort: nextSort(tx, userID, gid)}
+					ItemIconGroupId: gid, UserId: uint(userID), IconJson: iconJSONFor(deref(c.Title), deref(c.URL)), Sort: nextSort(tx, userID, gid)}
 				if err := tx.Create(&it).Error; err != nil {
 					return err
 				}

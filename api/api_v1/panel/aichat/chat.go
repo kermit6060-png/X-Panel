@@ -39,9 +39,9 @@ var (
 	// ModelIdleTimeout 流式输出开始后中途停住这么久就判定卡死（QA r2 #1）
 	ModelIdleTimeout = 20 * time.Second
 	// RetryMinLeft 单次调用一个字都没出就超时时，剩余时间够这么多才精简上下文重试一次
-	RetryMinLeft = 15 * time.Second
+	RetryMinLeft = 10 * time.Second
 	// FinalReserve 第二步起剩余时间不足这么多时，下一次调用直接收尾（不再给工具），避免三连调用拖到硬上限
-	FinalReserve = 30 * time.Second
+	FinalReserve = 12 * time.Second
 )
 
 // 限流：主人 30 次/分钟，访客 8 次/分钟（按 actor）
@@ -326,9 +326,16 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 	if RateLimited(db, actor, lim[0], lim[1]) {
 		return nil, errors.New("问得太快了，歇一分钟再来")
 	}
-	budget := s.TurnBudget
-	if budget == 0 {
-		budget = DefaultTurnBudget
+	// v3.4 时限：硬上限 HardTurnBudget（默认 45 秒，XPANEL_AI_TURN_BUDGET）；超过 hard-SoftReserve 不再给工具。
+	// 单次模型调用 MaxCallTimeout（默认 25 秒，XPANEL_AI_CALL_TIMEOUT）。Service.TurnBudget 非 0 时按旧口径（软预算 + TurnGrace）。
+	hardStop := HardTurnBudget
+	budget := hardStop - SoftReserve
+	if budget < 5*time.Second {
+		budget = hardStop / 2
+	}
+	if s.TurnBudget > 0 {
+		budget = s.TurnBudget
+		hardStop = budget + TurnGrace
 	}
 	started := time.Now()
 	data, err := LoadPanel(db, in.Who.UserID, guest)
@@ -344,13 +351,23 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 		return nil, errors.New("创建会话失败")
 	}
 	history := LoadHistory(db, sessionID, HistoryMessages)
+	// v3.4 指代：「第一个」「它」「这些」按上一轮列出的站由服务端解析；workText 给服务端直出逻辑用，原话照常存库
+	listed, recent := LastListed(db, sessionID)
+	workText, refs, refAmb := ResolveRefsCtx(userText, listed, recent)
 	tools := ToolDefs(guest)
 	allowed := map[string]bool{}
 	for _, t := range tools {
 		allowed[t.Function.Name] = true
 	}
 	tc := &ToolCtx{Ctx: ctx, DB: db, UserID: in.Who.UserID, Guest: guest, SessionID: sessionID, Data: data,
-		Search: NewSiteSearch(ctx, db, in.Who.UserID, in.Base, data), Seen: map[int]SiteRef{}, Allowed: allowed, UserText: userText}
+		Search: NewSiteSearch(ctx, db, in.Who.UserID, in.Base, data), Seen: map[int]SiteRef{}, Allowed: allowed, UserText: workText,
+		NewsProxy: in.Chat.NewsProxy}
+	tc.Search.EmbedTimeout = EmbedTimeoutTurn
+	for _, r := range refs {
+		if it, ok := data.ItemByID[r.ID]; ok {
+			tc.see(data.ToRef(it))
+		}
+	}
 	ns := data.NavStats()
 	pgs := make([]PromptGroup, len(data.Groups))
 	for i, g := range data.Groups {
@@ -359,7 +376,14 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 	messages := []ChatMsg{{Role: "system", Content: BuildSystemPrompt(PromptInput{Guest: guest, Today: todayCN(), Prefs: prefs,
 		Total: ns.Sites, GroupCount: ns.Groups, Bookmarks: ns.Bookmarks, Groups: pgs})}}
 	messages = append(messages, history...)
-	messages = append(messages, ChatMsg{Role: "user", Content: userText})
+	modelUser := userText
+	if hint := RefHint(refs, refAmb, listed); hint != "" {
+		modelUser += "\n" + hint
+	}
+	if notes := LongAskPrefetch(tc, userText); len(notes) > 0 {
+		modelUser += "\n（系统：" + strings.Join(notes, "；") + "）"
+	}
+	messages = append(messages, ChatMsg{Role: "user", Content: modelUser})
 	turnStart := len(messages) - 1 // 本轮用户消息的位置（重试时精简上下文用）
 	emit("session", J{"sessionId": sessionID})
 
@@ -369,8 +393,16 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 	direct := false
 	var used []string
 
-	// 「帮我整理」：服务端算好候选改动直接出确认卡，0 次模型调用（QA r2 #1：原来 2/2 超时、从不出卡）
-	if IsOrganizeIntent(userText) {
+	// 「第一个是做什么的」：指代解析成单个站、站有描述 → 直接回答（v3.4）
+	if r, ok := AnswerWhatIs(workText, refs, data); ok {
+		reply = r
+		trace = append(trace, TraceEntry{Name: "pre:what_is", OK: true})
+		direct = true
+		emit("delta", J{"text": reply})
+	}
+
+	// 「帮我整理」「都弄」：服务端算好候选改动直接出确认卡，0 次模型调用（QA r2 #1：原来 2/2 超时、从不出卡）
+	if !direct && (IsOrganizeIntent(userText) || IsDoAllIntent(userText)) {
 		emit("progress", J{"text": toolLabel("propose_changes"), "tool": "propose_changes"})
 		t0 := time.Now()
 		reply = RunOrganize(tc)
@@ -379,9 +411,27 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 		emit("delta", J{"text": reply})
 	}
 
+	// 「查重」：重复网址直接出删除确认卡（v3.4）
+	if !direct && IsDedupeIntent(userText) {
+		emit("progress", J{"text": toolLabel("propose_changes"), "tool": "propose_changes"})
+		reply = RunDedupe(tc)
+		trace = append(trace, TraceEntry{Name: "pre:dedupe", OK: tc.Proposal != nil})
+		direct = true
+		emit("delta", J{"text": reply})
+	}
+	// 「添加 A 网址、B 网址 到 X」：网址齐全、分组能对上时直接出卡（v3.4：批量添加不再等模型逐个抓网页）
+	if !direct {
+		if r, ok := RunDirectAdd(tc, workText); ok {
+			emit("progress", J{"text": toolLabel("propose_changes"), "tool": "propose_changes"})
+			reply = r
+			trace = append(trace, TraceEntry{Name: "pre:direct_add", OK: tc.Proposal != nil})
+			direct = true
+			emit("delta", J{"text": reply})
+		}
+	}
 	// 「删除 X」「把 X 移到 Y」：站名、分组名唯一对上时服务端直接出卡，0 次模型调用（QA r4 D-9a）
 	if !direct {
-		if r, ok := RunDirectWrite(tc, userText); ok {
+		if r, ok := RunDirectWrite(tc, workText); ok {
 			emit("progress", J{"text": toolLabel("propose_changes"), "tool": "propose_changes"})
 			reply = r
 			trace = append(trace, TraceEntry{Name: "pre:direct_write", OK: tc.Proposal != nil})
@@ -439,11 +489,17 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 			okv, _ := result["ok"].(bool)
 			trace = append(trace, TraceEntry{Name: "pre:" + name, Args: argStr, OK: okv, Ms: time.Since(t0).Milliseconds()})
 			wantsAll := reWantsAll.MatchString(userText)
+			simple := IsSimpleList(userText)
 			sites, _ := result["sites"].([]TopicRow)
-			if intent.Kind == "list" && okv && len(sites) > 0 && wantsAll {
+			maybe, _ := result["maybe"].([]TopicRow)
+			if intent.Kind == "list" && okv && len(sites) > 0 && (wantsAll || simple) {
 				// 确定的全列；“可能”的只挂语义明显接近、且不属于别的类的，最多 3 个
-				maybe, _ := result["maybe"].([]TopicRow)
 				reply = RenderList(intent.Topic, sites, PickMaybe(intent.Topic, sites, maybe))
+				direct = true
+				emit("delta", J{"text": reply})
+			} else if intent.Kind == "list" && okv && len(sites) == 0 && simple {
+				// v3.4：收藏里没有这一类 → 直接说，不等模型（要推荐再说一句，我联网找）
+				reply = RenderListEmpty(intent.Topic, maybe)
 				direct = true
 				emit("delta", J{"text": reply})
 			} else if intent.Kind == "news" {
@@ -454,7 +510,14 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 					if q == "" {
 						q = "要闻"
 					}
-					reply = fmt.Sprintf("没查到最近 3 天「%s」的新闻，换个关键词试试？", q)
+					if af, _ := result["allFailed"].(bool); af {
+						srcs, _ := result["sources"].([]SourceStat)
+						reply = NewsUnreachableMsg(srcs, guest)
+					} else if errStr := str(result["error"]); strings.Contains(errStr, "搜过") {
+						reply = "这一轮已经查过两次了，稍后再问一次。"
+					} else {
+						reply = fmt.Sprintf("最近 3 天没找到和「%s」相关的新闻（新闻源是通的）。可以问“今天有什么新闻”看看要闻。", q)
+					}
 				} else {
 					reply = RenderNews(userText, rows)
 				}
@@ -471,7 +534,6 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 
 	onDelta := func(t string) { emit("delta", J{"text": t}) }
 	// callTimeout 单次模型调用的时限：不超过一轮硬上限的剩余时间（QA #7：写请求挂 60~80 秒后 Failed to fetch）
-	hardStop := budget + TurnGrace
 	callTimeout := func() time.Duration {
 		left := hardStop - time.Since(started)
 		if left > MaxCallTimeout {
@@ -485,6 +547,7 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 	// callModel 调一次模型；正文里的工具调用文本不推给前端，并尝试解析成真正的工具调用（QA #4）
 	// 超时处理（QA r2 #1）：已经输出了一部分文字 → 保留并标注没写完；一个字都没出 → 剩余时间够就精简上下文重试一次。
 	retried := false
+	busyRetried := false
 	truncated := false
 	callModel := func(req ChatRequest) (*ChatResult, error) {
 		req.Timeout = callTimeout()
@@ -518,6 +581,22 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 				}
 			}
 		}
+		// v3.4：模型服务 429 / 5xx（Workers AI “太忙”）→ 短暂等待后重试一次
+		if err != nil && IsBusyErr(err) && !busyRetried && ctx.Err() == nil && hardStop-time.Since(started) >= RetryBusyMinLeft {
+			busyRetried = true
+			used = append(used, "model:busy-retry")
+			emit("progress", J{"text": "模型服务有点忙，稍等重试一次"})
+			if sleepCtx(ctx, RetryBackoff) {
+				req.Timeout = callTimeout()
+				g = NewStreamGuard(onDelta)
+				res, err = Chat(ctx, in.Chat, req, g.Write)
+				g.Flush()
+				if te, isTO := IsTimeout(err); isTO && te.Partial != nil && strings.TrimSpace(te.Partial.Content) != "" && markerIndex(te.Partial.Content) < 0 {
+					truncated = true
+					return &ChatResult{Content: te.Partial.Content, FinishReason: "timeout"}, nil
+				}
+			}
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -533,6 +612,9 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 	}
 	func() {
 		for step := 0; step < MaxSteps && !direct; step++ {
+			if ctx.Err() != nil {
+				return // 用户点了停止 / 连接断开：不再调模型和工具
+			}
 			if time.Since(started) > hardStop {
 				errMsg = "这次处理太久了，先停在这里"
 				return
@@ -576,6 +658,9 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 			messages = append(messages, ChatMsg{Role: "assistant", Content: res.Content, ToolCalls: res.ToolCalls})
 			// 读外部内容的工具先跑，污染标记先于写操作生效（QA r2 #2）
 			for _, call := range OrderToolCalls(res.ToolCalls) {
+				if ctx.Err() != nil {
+					return // 停止：工具之间也检查，剩下的工具不再跑
+				}
 				emit("progress", J{"text": toolLabel(call.Function.Name), "tool": call.Function.Name})
 				t0 := time.Now()
 				result := RunTool(tc, call.Function.Name, call.Function.Arguments)
@@ -589,8 +674,9 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 	// 幻觉确认卡（QA r2 #4）：回答说“确认卡已展示”，这一轮却没有生成提议。剩余时间够就只给 propose_changes 再要一次；
 	// 还是没有就删掉那句话并更正，绝不让用户以为有卡。
 	// 让用户“回一句确认删除”/“没法弹出确认卡”同样按幻觉确认卡处理：写操作只能走确认卡（QA r4 D-9a）
+	stopped := ctx.Err() != nil && !direct
 	textConfirm := !direct && AsksTextConfirm(reply)
-	if tc.Proposal == nil && (ClaimsCard(reply) || textConfirm) {
+	if !stopped && tc.Proposal == nil && (ClaimsCard(reply) || textConfirm) {
 		if !guest && allowed["propose_changes"] && !tc.TaintBlocked && ctx.Err() == nil && hardStop-time.Since(started) >= RetryMinLeft {
 			used = append(used, "model:card-retry")
 			emit("progress", J{"text": toolLabel("propose_changes"), "tool": "propose_changes"})
@@ -645,11 +731,26 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 		reply = strings.TrimSpace(reply + "\n\n" + note)
 		emit("delta", J{"text": "\n\n" + note})
 	}
+	if stopped {
+		// v3.4：停止时保留已生成的部分（不当成超时），并记一笔
+		errMsg = ""
+		truncated = false
+	}
 	if truncated && errMsg == "" {
 		errMsg = "模型响应超时，回答没写完，可以说“继续”"
 	}
+	// v3.4：模型一个字都没给（超时/太忙/出错）→ 确定性兜底，不再只回“这次没答完”
+	if !stopped && !direct && strings.TrimSpace(reply) == "" && errMsg != "" {
+		reply = DeterministicFallback(tc, workText, errMsg)
+		trace = append(trace, TraceEntry{Name: "fallback", OK: true})
+		emit("delta", J{"text": reply})
+		errMsg = ""
+	}
 
 	reply = TidyReply(reNoteMark.ReplaceAllString(reply, ""))
+	if stopped {
+		reply = strings.TrimSpace(reply + "\n\n（已停止）")
+	}
 	if reply == "" {
 		if errMsg != "" {
 			reply = "这次没答完：" + errMsg
@@ -674,6 +775,8 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 	if tc.Proposal != nil {
 		meta.ProposalID = tc.Proposal.ID
 	}
+	meta.Listed = ComputeListed(reply, data, tc.Seen, tc.SeenOrder)
+	meta.Stopped = stopped
 	_ = SaveTurn(db, sessionID, userText, reply, meta)
 	usedTrace := append(trace, TraceEntry{Name: "_models", Args: strings.Join(used, ","), OK: errMsg == ""})
 	WriteTrace(db, actor, in.Who.UserID, sessionID, userText, usedTrace, reply, time.Since(started).Milliseconds(), errMsg)
@@ -800,6 +903,36 @@ func (s *Service) ClaimExec(who Identity, id string, indexes []int, hasIndexes b
 			}
 			_, _ = SetProposalStatusGuarded(s.DB, p.ID, who.UserID, "failed", res, "executing")
 			return nil, ErrUserFacing{msg}
+		}
+		// v3.4：执行后逐条按数据库核对（QA P0：批量删除卡显示全部 ✓，实际只生效 2/3）。
+		// 报“成功”但库里没生效的一律改成失败并写明原因，卡片状态按核对后的结果算（done/partial/failed）。
+		if after, err := LoadPanel(s.DB, who.UserID, false); err == nil {
+			byIdx := map[int]Change{}
+			for _, pc := range out.Changes {
+				byIdx[pc.Index] = pc.Change
+			}
+			for i := range executed {
+				if !executed[i].OK {
+					continue
+				}
+				c := byIdx[executed[i].Index]
+				if changeApplied(s.DB, who.UserID, after, c) == appliedNo {
+					executed[i].OK = false
+					executed[i].Error = "服务端核对：这一条没有生效"
+				}
+			}
+		}
+		// 每条选中的服务端条目都必须有结果；缺的记为失败（绝不把没执行的算成功）
+		{
+			have := map[int]bool{}
+			for _, x := range executed {
+				have[x.Index] = true
+			}
+			for _, pc := range out.Changes {
+				if ServerExecOps[pc.Op] && !have[pc.Index] {
+					executed = append(executed, ExecItem{Index: pc.Index, Op: pc.Op, OK: false, Error: "服务端没有执行这一条"})
+				}
+			}
 		}
 		out.Executed = executed
 		res := append([]ResultItem{}, rejRes...)

@@ -47,6 +47,10 @@ type MetaSite struct {
 type TurnMeta struct {
 	Sites      []MetaSite `json:"sites,omitempty"`
 	ProposalID string     `json:"proposalId,omitempty"`
+	// Listed 回答里按顺序列出的面板站（“第一个/它/这些”由服务端按它解析，v3.4）
+	Listed []MetaSite `json:"listed,omitempty"`
+	// Stopped 用户中途点了停止（保存的是已生成的部分）
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 func SaveTurn(db *gorm.DB, sessionID, userText, reply string, meta TurnMeta) error {
@@ -167,6 +171,10 @@ func SessionMessages(db *gorm.DB, sessionID string, userID int, actor string) []
 					if rs := storedResults(db, pid, userID); len(rs) > 0 {
 						mm["proposalResults"] = rs
 					}
+					// v3.4：带上整张卡，前端本地缓存丢了（刷新、换标签页、清缓存、从历史打开）也能把卡原样恢复，
+					// 并显示最终状态（已执行/已取消/部分成功），不会复活成可点的「确认」
+					pp := publicProposal(p)
+					mm["proposal"] = pp
 				}
 			}
 		}

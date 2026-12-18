@@ -133,6 +133,31 @@ type SiteSearch struct {
 	d      *PanelData
 	ctx    context.Context
 	vecs   map[int][]float64
+	// EmbedTimeout 单次向量请求时限（对话里默认 2.5 秒，XPANEL_AI_EMBED_TIMEOUT）；0 = 30 秒
+	EmbedTimeout time.Duration
+	// embedDown 本轮向量接口已失败/超时过：后面直接走纯关键词，不再等（v3.4）
+	embedDown bool
+}
+
+// embed 带本轮熔断的向量请求：失败一次后本轮不再请求
+func (s *SiteSearch) embed(texts []string) [][]float64 {
+	if s.embedDown || s.target == nil {
+		return nil
+	}
+	ctx := s.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if s.EmbedTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, s.EmbedTimeout)
+		defer cancel()
+	}
+	v := Embed(ctx, s.target, texts)
+	if v == nil {
+		s.embedDown = true
+	}
+	return v
 }
 
 func NewSiteSearch(ctx context.Context, db *gorm.DB, userID int, cfg AIConfig, d *PanelData) *SiteSearch {
@@ -188,7 +213,7 @@ func (s *SiteSearch) Vectors() map[int][]float64 {
 		for i, b := range batch {
 			texts[i] = b.text
 		}
-		vs := Embed(s.ctx, s.target, texts)
+		vs := s.embed(texts)
 		if vs == nil {
 			break
 		}
@@ -308,7 +333,7 @@ func (s *SiteSearch) Search(query string, limit int) []SearchHit {
 	sort.SliceStable(kw, func(i, j int) bool { return kw[i].s > kw[j].s })
 	var sem []scored
 	if vecs := s.Vectors(); len(vecs) > 0 && s.target != nil {
-		if qv := Embed(s.ctx, s.target, []string{query}); qv != nil {
+		if qv := s.embed([]string{query}); qv != nil {
 			sem = s.semRank(qv[0])
 			if len(sem) > limit*2 {
 				sem = sem[:limit*2]
@@ -380,7 +405,7 @@ func (s *SiteSearch) TopicSearch(query string, limit int) []TopicSearchHit {
 		order = append(order, h.Item.ID)
 	}
 	if vecs := s.Vectors(); len(vecs) > 0 && s.target != nil {
-		if qv := Embed(s.ctx, s.target, []string{query + " 网站"}); qv != nil {
+		if qv := s.embed([]string{query + " 网站"}); qv != nil {
 			sem := s.semRank(qv[0])
 			top := 0.0
 			if len(sem) > 0 {
@@ -422,7 +447,7 @@ func (s *SiteSearch) EmbedText(text string) []float64 {
 	if s.target == nil {
 		return nil
 	}
-	v := Embed(s.ctx, s.target, []string{runeSlice(text, 2000)})
+	v := s.embed([]string{runeSlice(text, 2000)})
 	if v == nil {
 		return nil
 	}

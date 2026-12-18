@@ -34,6 +34,8 @@ type step struct {
 	// QA r2：模拟慢模型。sleep = 一个字都不出先等；stall = 输出 text 后停住不结束
 	sleep time.Duration
 	stall time.Duration
+	// v3.4：非 0 时假模型直接回这个 HTTP 状态码（429/503 模拟“太忙”）
+	status int
 }
 
 type env struct {
@@ -45,6 +47,9 @@ type env struct {
 	bodies   []map[string]any
 	llmCalls int
 	newsHits int
+	sinaHits int
+	aborted  int // v3.4：假模型观察到上游请求被取消的次数
+	role     int // 0 = 管理员（1）；测试普通用户时设 2
 	probes   map[string]int
 	guest    bool
 	ip       string
@@ -83,10 +88,18 @@ func setup(t *testing.T) *env {
 				s, e.script = e.script[0], e.script[1:]
 			}
 			e.mu.Unlock()
+			if s.status != 0 {
+				w.WriteHeader(s.status)
+				_, _ = w.Write([]byte(`{"error":"busy"}`))
+				return
+			}
 			if s.sleep > 0 {
 				select {
 				case <-time.After(s.sleep):
 				case <-r.Context().Done():
+					e.mu.Lock()
+					e.aborted++
+					e.mu.Unlock()
 					return
 				}
 			}
@@ -99,6 +112,9 @@ func setup(t *testing.T) *env {
 				select {
 				case <-time.After(s.stall):
 				case <-r.Context().Done():
+					e.mu.Lock()
+					e.aborted++
+					e.mu.Unlock()
 					return
 				}
 			}
@@ -149,6 +165,13 @@ func setup(t *testing.T) *env {
 			e.mu.Unlock()
 			now := time.Now().UTC().Format(time.RFC1123)
 			return resp(200, "application/rss+xml", `<rss><channel><item><title>苹果发布新芯片 [M5] (Pro) - 新浪科技</title><link>https://news.google.com/rss/articles/abc?x=1&amp;y=(2)</link><pubDate>`+now+`</pubDate><source url="https://tech.sina.com.cn">新浪科技</source><description>desc</description></item><item><title>旧闻 - X</title><link>https://news.google.com/rss/articles/old</link><pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate></item></channel></rss>`), nil
+		case host == "feed.mix.sina.com.cn":
+			// v3.4：新浪滚动新闻 JSON（中文新闻第一个源）
+			e.mu.Lock()
+			e.sinaHits++
+			e.mu.Unlock()
+			now := fmt.Sprint(time.Now().Unix())
+			return resp(200, "application/json", `{"result":{"data":[{"title":"苹果发布新芯片 [M5] (Pro)","url":"https://tech.sina.com.cn/a(1).shtml","media_name":"新浪科技","ctime":"`+now+`"},{"title":"旧闻","url":"https://tech.sina.com.cn/old.shtml","media_name":"新浪","ctime":"1704067200"}]}}`), nil
 		case host == "www.bing.com" && strings.HasPrefix(req.URL.Path, "/search"):
 			return resp(200, "application/rss+xml", `<rss><channel><item><title>Photopea 在线修图</title><link>https://www.photopea.com/</link><description>免费在线 PS</description></item></channel></rss>`), nil
 		}
@@ -162,7 +185,11 @@ func setup(t *testing.T) *env {
 	deps := aichat.Deps{
 		DB: func() *gorm.DB { return db },
 		Who: func(c *gin.Context) aichat.Identity {
-			return aichat.Identity{UserID: 1, Guest: e.guest, IP: e.ip, Role: 1, Username: "admin"}
+			role := 1
+			if e.role != 0 {
+				role = e.role
+			}
+			return aichat.Identity{UserID: 1, Guest: e.guest, IP: e.ip, Role: role, Username: "admin"}
 		},
 		Config: func(int) (aichat.AIConfig, aichat.AIConfig) { return cfg, cfg },
 	}
@@ -186,6 +213,9 @@ func setup(t *testing.T) *env {
 	r.POST("/panel/smart/housekeeper/run", sm.HousekeeperRun)
 	r.GET("/panel/smart/trash", sm.TrashList)
 	r.POST("/panel/smart/trash/restore", sm.TrashRestore)
+	r.POST("/panel/smart/trash/purge", sm.TrashPurge)
+	r.GET("/panel/ai/sessions", ch.Sessions)
+	r.POST("/panel/ai/session/:id/delete", ch.SessionDelete)
 	e.r = r
 	return e
 }
@@ -392,8 +422,9 @@ func TestNewsDirect(t *testing.T) {
 	if e.llmCalls != 0 {
 		t.Errorf("news direct: want 0 LLM calls, got %d", e.llmCalls)
 	}
-	if e.newsHits != 1 || !strings.Contains(d.Reply, "新浪科技") {
-		t.Errorf("news via google news with source: hits=%d", e.newsHits)
+	// v3.4：中文新闻先走新浪滚动新闻（国内直连可用），拿到结果就不再请求 Google
+	if e.sinaHits != 1 || e.newsHits != 0 || !strings.Contains(d.Reply, "新浪科技") {
+		t.Errorf("news via sina roll with source: sina=%d google=%d", e.sinaHits, e.newsHits)
 	}
 	if strings.Contains(d.Reply, "旧闻") {
 		t.Errorf("old news must be filtered")

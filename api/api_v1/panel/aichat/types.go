@@ -15,6 +15,8 @@ type AIConfig struct {
 	APIKey   string `json:"-"`
 	BaseURL  string `json:"baseUrl"`
 	Model    string `json:"model"`
+	// NewsProxy 新闻/联网搜索代理（面板 AI 设置 aiConfig.newsProxy；空则读 XPANEL_NEWS_PROXY）
+	NewsProxy string `json:"-"`
 }
 
 // Identity 当前请求是谁。Guest = 公开访问模式（访客）。
@@ -82,6 +84,8 @@ type Change struct {
 	GroupID     int       `json:"groupId,omitempty"`
 	GroupName   string    `json:"groupName,omitempty"`
 	Snapshot    *Snapshot `json:"snapshot,omitempty"`
+	// ItemName 模型给的“要操作的站名”（item_name / site）。只用于服务端核对/修复 item_id，不存库（v3.4）
+	ItemName string `json:"-"`
 }
 
 type Proposal struct {

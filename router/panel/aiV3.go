@@ -3,8 +3,6 @@ package panel
 import (
 	"sun-panel/api/api_v1/middleware"
 	panelApi "sun-panel/api/api_v1/panel"
-	"sun-panel/api/api_v1/panel/aichat"
-	"sun-panel/api/api_v1/panel/smart"
 
 	"github.com/gin-gonic/gin"
 )
@@ -13,20 +11,19 @@ import (
 // 全部走公开模式：访客能用的只读接口在 handler 里按身份过滤，写操作 / 体检一律主人专用。
 func InitAIV3(router *gin.RouterGroup) {
 	chat, sm := panelApi.AIV3Handlers()
-
-	// 首页附属的只读接口：公开模式拦截器拒绝（未登录且没开公开模式 / 过期 token）时不回 1001，
-	// 改回成功 + 空数据，避免 SPA 把访客当成登录过期跳登录页（QA r2 #5）。放行时与原来完全一样（访客只拿公开数据）。
-	router.GET("/panel/ai/brief", aichat.GuestTolerant(middleware.PublicModeInterceptor, chat.Brief, aichat.BriefAnonymous))
-	router.GET("/panel/smart/index", aichat.GuestTolerant(middleware.PublicModeInterceptor, sm.Index, smart.IndexAnonymous))
-
 	r := router.Group("", middleware.PublicModeInterceptor)
 	{
 		r.POST("/panel/ai/chat", chat.Chat)
+		r.GET("/panel/ai/brief", chat.Brief)
 		r.GET("/panel/ai/session/:id", chat.Session)
 		r.POST("/panel/ai/proposal/:id/claim", chat.Claim)
 		r.POST("/panel/ai/proposal/:id/result", chat.Result)
 		r.POST("/panel/ai/proposal/:id/undo", chat.Undo)
+		// v3.4：对话历史列表 / 删除会话
+		r.GET("/panel/ai/sessions", chat.Sessions)
+		r.POST("/panel/ai/session/:id/delete", chat.SessionDelete)
 
+		r.GET("/panel/smart/index", sm.Index)
 		r.GET("/panel/smart/semantic", sm.Semantic)
 		r.POST("/panel/smart/inspect", sm.Inspect)
 		r.GET("/panel/smart/suggest", sm.Suggest)
@@ -37,5 +34,7 @@ func InitAIV3(router *gin.RouterGroup) {
 		r.POST("/panel/smart/housekeeper/run", sm.HousekeeperRun)
 		r.GET("/panel/smart/trash", sm.TrashList)
 		r.POST("/panel/smart/trash/restore", sm.TrashRestore)
+		// v3.4：回收站彻底删除（仅管理员，需 confirm:true）
+		r.POST("/panel/smart/trash/purge", sm.TrashPurge)
 	}
 }

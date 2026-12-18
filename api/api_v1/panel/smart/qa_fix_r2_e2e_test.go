@@ -297,7 +297,12 @@ func TestR2CountsConsistent(t *testing.T) {
 	if b.Total != 9 || b.Bookmarks != 2 || b.Duplicates != 0 {
 		t.Errorf("dupes must be counted within nav sites only: %+v", b)
 	}
-	d, _ := e.chat("查一下重复站", step{tool: "site_health", args: map[string]any{"detail": "duplicates"}}, step{text: "ok"})
+	// v3.4：「查一下重复站」服务端直出（0 次模型调用），口径同样只算网站导航
+	d, _ := e.chat("查一下重复站")
+	if e.llmCalls != 0 || !strings.Contains(d.Reply, "没有重复网址") || !strings.Contains(d.Reply, "9 个网站导航站") {
+		t.Errorf("dedupe direct: calls=%d reply=%q", e.llmCalls, d.Reply)
+	}
+	d, _ = e.chat("说说重复网址的情况", step{tool: "site_health", args: map[string]any{"detail": "duplicates"}}, step{text: "ok"})
 	_ = d
 	tm := toolMsgs(e.bodies[1])
 	c := fmt.Sprint(tm[len(tm)-1]["content"])

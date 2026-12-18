@@ -16,6 +16,8 @@ interface AIConfig {
   chatApiKey: string
   chatBaseUrl: string
   chatModel: string
+  /** 新闻/联网搜索代理（可选）：http://、https://、socks5://，服务器直连不了新闻源时用 */
+  newsProxy: string
 }
 
 const chatProviderOptions = [
@@ -40,6 +42,7 @@ const config = ref<AIConfig>({
   chatApiKey: '',
   chatBaseUrl: '',
   chatModel: '',
+  newsProxy: '',
 })
 
 const loading = ref(false)
@@ -63,6 +66,7 @@ async function loadConfig() {
       config.value.chatApiKey = data.chatApiKey ?? ''
       config.value.chatBaseUrl = data.chatBaseUrl ?? ''
       config.value.chatModel = data.chatModel ?? ''
+      config.value.newsProxy = data.newsProxy ?? ''
     }
   }
   catch {
@@ -179,6 +183,13 @@ onMounted(() => {
           <NInput v-model:value="config.chatApiKey" type="password" show-password-on="click" placeholder="留空则用上面的 Key" />
         </NFormItem>
       </template>
+
+      <NFormItem label="新闻代理（可选）">
+        <NInput v-model:value="config.newsProxy" placeholder="如 http://192.168.1.2:7890 或 socks5://127.0.0.1:7891，留空直连" />
+        <template #feedback>
+          <span>面板服务器连不上新闻源时，AI 查新闻、联网搜索走这个代理；也可用环境变量 XPANEL_NEWS_PROXY。</span>
+        </template>
+      </NFormItem>
 
       <div class="sp-ai-actions">
         <NButton type="primary" :loading="saving" @click="saveConfig">

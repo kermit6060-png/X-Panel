@@ -52,7 +52,7 @@ func aiV3Who(c *gin.Context) aichat.Identity {
 }
 
 func toAichatConfig(c AIConfig) aichat.AIConfig {
-	return aichat.AIConfig{Provider: c.Provider, APIKey: c.APIKey, BaseURL: c.BaseURL, Model: c.Model}
+	return aichat.AIConfig{Provider: c.Provider, APIKey: c.APIKey, BaseURL: c.BaseURL, Model: c.Model, NewsProxy: c.NewsProxy}
 }
 
 // aiV3Config 复用 getAIConfig（读 module_config 里的 aiConfig）；对话用 Chat* 覆盖后的那套，向量用主配置。

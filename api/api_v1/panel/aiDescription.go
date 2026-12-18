@@ -27,6 +27,8 @@ type AIConfig struct {
 	ChatAPIKey   string `json:"chatApiKey"`
 	ChatBaseURL  string `json:"chatBaseUrl"`
 	ChatModel    string `json:"chatModel"`
+	// NewsProxy 新闻/联网搜索代理（v3.4，可选）：http://、https://、socks5://
+	NewsProxy string `json:"newsProxy"`
 }
 
 // GenerateDescriptionRequest AI 生成描述请求

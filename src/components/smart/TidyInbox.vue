@@ -1,11 +1,17 @@
 <script setup lang="ts">
 // 待整理卡 + 回收站。后台管家攒下的问题在这里一次勾选处理；删除都是软删，30 天内可恢复。
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { NButton, NCheckbox, NInput, NModal, NTabPane, NTabs, useMessage } from 'naive-ui'
-import { invalidateIndex, smartApply, smartDismiss, smartInbox, smartRestore, smartRunHousekeeper, smartTrash } from './api-smart'
+import { NButton, NCheckbox, NInput, NModal, NTabPane, NTabs, useDialog, useMessage } from 'naive-ui'
+import { invalidateIndex, smartApply, smartDismiss, smartInbox, smartPurge, smartRestore, smartRunHousekeeper, smartTrash } from './api-smart'
+import { useAuthStore } from '@/store'
+import { emitItemsChanged } from '@/utils/panelSync'
 import type { Inbox, InboxEntry, TrashEntry } from './api-smart'
 
 const message = useMessage()
+const dialog = useDialog()
+const authStore = useAuthStore()
+// 彻底删除只给管理员（服务端同样校验）
+const isAdmin = computed(() => authStore.userInfo?.role === 1)
 const show = ref(false)
 const tab = ref<'inbox' | 'trash'>('inbox')
 const loading = ref(false)
@@ -72,7 +78,7 @@ async function apply() {
     const delN = r.data.filter((x: any) => x.ok && x.kind !== 'desc').length
     message.success(`处理了 ${okN} 项${delN ? `，删掉的 ${delN} 个在回收站里` : ''}`)
     invalidateIndex()
-    window.dispatchEvent(new Event('xpanel:items-changed'))
+    emitItemsChanged({ source: 'inbox' })
     await load()
   }
   catch (e: any) {
@@ -106,6 +112,39 @@ async function runNow() {
   }
 }
 
+const purging = ref<Set<number>>(new Set())
+/** 彻底删除：二次确认后物理删除，不可恢复（仅管理员） */
+function purgeOne(t: TrashEntry) {
+  if (!isAdmin.value || purging.value.has(t.itemId))
+    return
+  dialog.warning({
+    title: '彻底删除',
+    content: `「${t.title}」会被永久删除，不能再恢复。确定吗？`,
+    positiveText: '彻底删除',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      purging.value.add(t.itemId)
+      try {
+        const r: any = await smartPurge([t.itemId])
+        if (r.code !== 0) {
+          message.warning(r.msg || '删除失败')
+          return
+        }
+        if (!r.data?.purged)
+          message.warning(`「${t.title}」没有删除（可能已经恢复或删除过）`)
+        else
+          message.success(`已彻底删除「${t.title}」`)
+        trashList.value = trashList.value.filter(x => x.itemId !== t.itemId)
+        invalidateIndex()
+        await load()
+      }
+      finally {
+        purging.value.delete(t.itemId)
+      }
+    },
+  })
+}
+
 const restoring = ref<Set<number>>(new Set())
 async function restoreOne(t: TrashEntry) {
   if (restoring.value.has(t.itemId))
@@ -134,7 +173,7 @@ async function restoreOne(t: TrashEntry) {
       catch {}
       return { op: 'restore', itemId: it.id, groupId: it.itemIconGroupId, item: { id: it.id, title: it.title, url: it.url, description: it.description, itemIconGroupId: it.itemIconGroupId, icon } }
     })
-    window.dispatchEvent(new CustomEvent('xpanel:items-changed', { detail: { source: 'trash', ops } }))
+    emitItemsChanged({ source: 'trash', ops })
     load()
   }
   finally {
@@ -227,6 +266,9 @@ onBeforeUnmount(() => window.removeEventListener('xpanel:tidy-open', onOpen))
           </div>
           <NButton size="small" :loading="restoring.has(t.itemId)" @click="restoreOne(t)">
             恢复
+          </NButton>
+          <NButton v-if="isAdmin" size="small" type="error" ghost :loading="purging.has(t.itemId)" @click="purgeOne(t)">
+            彻底删除
           </NButton>
         </div>
       </NTabPane>

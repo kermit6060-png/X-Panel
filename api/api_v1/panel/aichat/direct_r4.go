@@ -62,8 +62,18 @@ func findItemByName(d *PanelData, name string) (Item, bool) {
 	if len(nav) == 0 && len(all) == 1 {
 		return all[0], true
 	}
+	if len(all) > 1 {
+		return Item{}, false
+	}
+	// v3.4：繁简/大小写/拼音/域名/别名（b站 → Bilibili）。部分匹配、错别字不在这里用：删除要求名字确定
+	if it, ms, ok := ResolveItem(d, name); ok && len(ms) > 0 && ms[0].Score >= ItemSureScore {
+		return it, true
+	}
 	return Item{}, false
 }
+
+// ItemSureScore 站名解析“确定”的分数线（拼音、繁简、域名、别名；不含部分匹配和错别字）
+const ItemSureScore = 85
 
 // DirectWrite 简单的删除/移动指令：站名、分组名都能唯一对上时，返回要交给 propose_changes 的参数；否则 nil（交给模型）
 func DirectWrite(d *PanelData, text string) map[string]any {

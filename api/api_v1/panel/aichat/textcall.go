@@ -70,17 +70,31 @@ func (g *StreamGuard) Write(t string) {
 		g.blocked = true
 		return
 	}
-	// 尾部留够一个标记的长度，防止标记被切在两个 delta 中间
-	if len(g.pending) > maxMarkerLen {
-		cut := len(g.pending) - maxMarkerLen
-		for cut > 0 && !utf8Start(g.pending[cut]) {
-			cut--
-		}
-		if cut > 0 {
-			g.out(g.pending[:cut])
-			g.pending = g.pending[cut:]
+	// 只扣住“可能是半个标记”的尾巴（v3.4：原来固定扣住最后 14 字节，短句要等整轮结束才出来）
+	hold := markerPrefixTail(g.pending)
+	cut := len(g.pending) - hold
+	for cut > 0 && cut < len(g.pending) && !utf8Start(g.pending[cut]) {
+		cut--
+	}
+	if cut > 0 {
+		g.out(g.pending[:cut])
+		g.pending = g.pending[cut:]
+	}
+}
+
+// markerPrefixTail s 的最长后缀、且是某个工具调用标记的前缀，返回其长度（不区分大小写）
+func markerPrefixTail(s string) int {
+	low := strings.ToLower(s)
+	best := 0
+	for _, m := range textCallMarkers {
+		for n := len(m) - 1; n > best; n-- {
+			if n <= len(low) && strings.HasSuffix(low, m[:n]) {
+				best = n
+				break
+			}
 		}
 	}
+	return best
 }
 
 // Flush 本次模型调用结束：没被拦截就把剩下的推出去。

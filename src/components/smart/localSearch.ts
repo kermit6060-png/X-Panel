@@ -1,6 +1,6 @@
 // 命令面板本地搜索：标题 / 拼音全拼 / 首字母 / 别名 / 域名 / 描述 / 分组，按键即出，不发请求。
-// 依赖：pnpm add pinyin-pro
-import { pinyin } from 'pinyin-pro'
+// v3.4：拼音改用内置轻量表（@/utils/pinyin），不再依赖未安装的 pinyin-pro；分组名、描述的拼音也进索引
+import { pinyinOf, pinyinWords, toSimplified } from '@/utils/pinyin'
 
 /** w = 1 表示网页收藏（阅读记录），排在网站导航后面 */
 export interface IndexItem { id: number, t: string, u: string, d: string, g: number, i: string, f: number, w?: number }
@@ -15,6 +15,9 @@ export interface Doc {
   host: string
   desc: string
   group: string
+  groupPy: string // 分组名全拼（「视频资讯」→ shipinzixun）
+  groupInitials: string // 分组名首字母（spzx）
+  descPy: string // 描述全拼（只用于 ≥3 个字母的查询）
 }
 
 const HAN = /[\u4E00-\u9FFF]/
@@ -35,7 +38,9 @@ export function buildDocs(items: IndexItem[], groupNames: Map<number, string>): 
     const title = item.t.toLowerCase()
     let pyWords: string[] = []
     if (HAN.test(item.t))
-      pyWords = pinyin(item.t, { toneType: 'none', type: 'array', nonZh: 'consecutive' }).map(s => s.toLowerCase().replace(/\s+/g, ''))
+      pyWords = pinyinWords(item.t)
+    const gname = groupNames.get(item.g) ?? ''
+    const gpy = HAN.test(gname) ? pinyinOf(gname) : { full: '', initials: '' }
     return {
       item,
       title,
@@ -46,8 +51,11 @@ export function buildDocs(items: IndexItem[], groupNames: Map<number, string>): 
       // 去掉 blog./m./app. 这类通用子域，blog.csdn.net 不该被 bl 命中
       hostLabels: hostOf(item.u).split('.').filter(Boolean).filter((l, i, a) => !(i === 0 && a.length > 2 && GENERIC_SUB.has(l))),
       host: hostOf(item.u),
-      desc: item.d.toLowerCase(),
-      group: (groupNames.get(item.g) ?? '').toLowerCase(),
+      desc: toSimplified(item.d).toLowerCase(),
+      group: toSimplified(gname).toLowerCase(),
+      groupPy: gpy.full,
+      groupInitials: gpy.initials,
+      descPy: HAN.test(item.d) ? pinyinOf(item.d).full : '',
     }
   })
 }
@@ -87,7 +95,7 @@ function subseq(q: string, s: string) {
 export interface Hit { item: IndexItem, score: number, why: string }
 
 export function searchLocal(docs: Doc[], raw: string, aliases: Record<string, string[]> = {}, limit = 8): Hit[] {
-  const q = raw.trim().toLowerCase()
+  const q = toSimplified(raw.trim().toLowerCase())
   if (!q)
     return []
   const latin = /^[a-z0-9 .\-]+$/.test(q)
@@ -149,6 +157,15 @@ export function searchLocal(docs: Doc[], raw: string, aliases: Record<string, st
       bump(30, '描述')
     if (d.group.includes(q))
       bump(18, '分组')
+    // 拼音搜分组 / 描述（QA：「shipin」「sp」搜不到视频类站）
+    if (latin && qNoSpace.length >= 2 && d.groupPy) {
+      if (d.groupPy.startsWith(qNoSpace) || (qNoSpace.length >= 4 && d.groupPy.includes(qNoSpace)))
+        bump(22, '分组拼音')
+      else if (d.groupInitials.startsWith(qNoSpace))
+        bump(20, '分组首字母')
+    }
+    if (latin && qNoSpace.length >= 4 && d.descPy.includes(qNoSpace))
+      bump(25, '描述拼音')
     if (!s && latin && q.length >= 3 && subseq(qNoSpace, d.title.replace(/\s+/g, '')))
       bump(20, '模糊')
     // 中文多字查询：按二元组命中率给分（“图片编辑” 命中 “在线图片编辑”）

@@ -83,6 +83,10 @@ export function smartTrash() {
 export function smartRestore(ids: number[]) {
   return post<{ restored: number }>({ url: '/panel/smart/trash/restore', data: { ids } })
 }
+/** 回收站彻底删除（v3.4）：仅管理员；confirm 必须为 true（界面二次确认后才发） */
+export function smartPurge(ids: number[]) {
+  return post<{ purged: number }>({ url: '/panel/smart/trash/purge', data: { ids, confirm: true } })
+}
 
 /** 点击统计：在面板图标的点击处理里调用一次即可。用 sendBeacon，不阻塞跳转。 */
 export function trackClick(itemId: number) {

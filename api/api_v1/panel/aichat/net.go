@@ -117,14 +117,20 @@ func IsPrivateIP(ip net.IP) bool {
 //     建议代理规则对 IP-CIDR 私网段设 REJECT，或改用 HTTP(S)_PROXY 环境变量走代理。设 XPANEL_FAKEIP=block 可彻底关闭。
 
 // FakeIPMode block | allow | auto，默认 auto（环境变量 XPANEL_FAKEIP）
+// v3.4：默认改为 dns —— DNS 解析结果落在 198.18.0.0/15 就放行（流量进代理 TUN，由代理按域名转发），
+// 不再依赖 auto 探测（探测域名被代理规则直连/过滤时会误判成“不是 fake-ip”，新闻全被拦：QA 新闻 6/6 为空）。
+// 网址里直接写 198.18.x.x 仍一律拒绝；同一域名解析结果里混有真实内网地址仍整域拒绝。
+// 可选：XPANEL_FAKEIP=auto（旧行为，探测确认才放行）/ block（一律拒绝）/ allow（同 dns）。
 var FakeIPMode = func() string {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("XPANEL_FAKEIP"))) {
 	case "allow", "1", "true", "on":
 		return "allow"
 	case "block", "0", "false", "off":
 		return "block"
+	case "auto", "probe":
+		return "auto"
 	}
-	return "auto"
+	return "dns"
 }()
 
 // LookupIP 拨号前的 DNS 解析（测试里可替换）
@@ -152,7 +158,7 @@ var fakeIPProbeHosts = []string{"example.com", "www.cloudflare.com"}
 // fakeIPAllowed 当前是否放行 DNS 解析出来的 198.18.0.0/15
 func fakeIPAllowed(ctx context.Context) bool {
 	switch FakeIPMode {
-	case "allow":
+	case "allow", "dns":
 		return true
 	case "block":
 		return false
@@ -305,6 +311,8 @@ type SafeFetchOptions struct {
 	Timeout      time.Duration
 	MaxBytes     int64
 	MaxRedirects int
+	// Transport 非空时用它（新闻代理）；视为“走代理”，目标域名先用本机 DNS 查一次，解析到真实内网就拒绝
+	Transport http.RoundTripper
 }
 
 type SafeResponse struct {
@@ -427,8 +435,12 @@ func SafeFetch(ctx context.Context, raw string, opts SafeFetchOptions) (*SafeRes
 	}
 	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()
+	transport := OutboundTransport
+	if opts.Transport != nil {
+		transport = opts.Transport
+	}
 	client := &http.Client{
-		Transport:     OutboundTransport,
+		Transport:     transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	for hop := 0; ; hop++ {
@@ -438,7 +450,7 @@ func SafeFetch(ctx context.Context, raw string, opts SafeFetchOptions) (*SafeRes
 		}
 		// 走 HTTP(S)_PROXY 时目标域名由代理去解析，拨号层看不到真实 IP：先用本机 DNS 查一次，
 		// 解析到内网（rebinding / 指向内网的域名）就拒绝。本机解析失败不拦（有的环境只能靠代理解析）。
-		if viaProxy(req) {
+		if opts.Transport != nil || viaProxy(req) {
 			if _, err := ResolveForDial(ctx, u.Hostname()); errors.Is(err, ErrBlockedPrivate) {
 				return nil, ErrBlockedPrivate
 			}

@@ -78,6 +78,22 @@ func isBlockedRemoteIP(ip net.IP) bool {
 	return false
 }
 
+var fakeIPNet = mustParseCIDRs([]string{"198.18.0.0/15"})[0]
+
+func isFakeIP(ip net.IP) bool {
+	v4 := ip.To4()
+	return v4 != nil && fakeIPNet.Contains(v4)
+}
+
+// fakeIPDialAllowed 与 AI 出站一致：XPANEL_FAKEIP=block/0/false/off 时不放行 fake-ip
+func fakeIPDialAllowed() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("XPANEL_FAKEIP"))) {
+	case "block", "0", "false", "off":
+		return false
+	}
+	return true
+}
+
 func safeDialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -91,8 +107,15 @@ func safeDialContext(ctx context.Context, network, addr string) (net.Conn, error
 		return nil, errors.New("unable to resolve target host")
 	}
 	// 先校验全部解析结果均非受阻地址（防止多记录 DNS 混入云元数据/回环）
+	// v3.4：域名经 DNS 解析到 198.18.0.0/15（Clash/Mihomo fake-ip）时放行——流量进代理 TUN，由代理按域名转发；
+	// 字面量 IP（网址里直接写 198.18.x.x）仍然拒绝；XPANEL_FAKEIP=block 可关闭。原来这一段一律拦掉，开着 fake-ip 时图标全部抓不到。
+	literal := net.ParseIP(host) != nil
 	allowedIPs := make([]net.IP, 0, len(ips))
 	for _, ipAddr := range ips {
+		if !literal && isFakeIP(ipAddr.IP) && fakeIPDialAllowed() {
+			allowedIPs = append(allowedIPs, ipAddr.IP)
+			continue
+		}
 		if isBlockedRemoteIP(ipAddr.IP) {
 			return nil, fmt.Errorf("blocked remote ip: %s", ipAddr.IP.String())
 		}
@@ -384,7 +407,16 @@ func FetchPageMeta(urlStr string) (pageTitle string, iconURL string) {
 	req, err := http.NewRequest(http.MethodGet, parsedBase.String(), nil)
 	if err == nil {
 		req.Header.Set("User-Agent", faviconUserAgent)
-		if resp, doErr := client.Do(req); doErr == nil {
+		resp, doErr := client.Do(req)
+		if doErr != nil {
+			// v3.4：网络抖动重试一次（偶发拿不到图标多半是这一下）
+			time.Sleep(300 * time.Millisecond)
+			if req2, err2 := http.NewRequest(http.MethodGet, parsedBase.String(), nil); err2 == nil {
+				req2.Header.Set("User-Agent", faviconUserAgent)
+				resp, doErr = client.Do(req2)
+			}
+		}
+		if doErr == nil {
 			body, readErr := io.ReadAll(io.LimitReader(resp.Body, faviconMaxHTMLSize))
 			_ = resp.Body.Close()
 			if readErr == nil && resp.StatusCode >= 200 && resp.StatusCode < 400 {
@@ -411,9 +443,15 @@ func FetchPageMeta(urlStr string) (pageTitle string, iconURL string) {
 		if probeRemoteExists(fallback) {
 			iconURL = fallback
 		} else if IsPublicHostname(parsedBase.Hostname()) {
-			googleFallback := "https://www.google.com/s2/favicons?domain=" + url.QueryEscape(parsedBase.Hostname()) + "&sz=128"
-			if probeRemoteExists(googleFallback) {
-				iconURL = googleFallback
+			// v3.4：公共图标服务按序回退，只用探测能连通的（国内 Google 多半不通，DuckDuckGo 有时通）
+			for _, pub := range []string{
+				"https://icons.duckduckgo.com/ip3/" + url.PathEscape(parsedBase.Hostname()) + ".ico",
+				"https://www.google.com/s2/favicons?domain=" + url.QueryEscape(parsedBase.Hostname()) + "&sz=128",
+			} {
+				if probeRemoteExists(pub) {
+					iconURL = pub
+					break
+				}
 			}
 		}
 	}

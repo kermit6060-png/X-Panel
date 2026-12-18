@@ -1,5 +1,5 @@
 // 极简安全 Markdown：先整体转义（含引号），再加有限格式。
-// 支持：段落、换行、**粗体**、`代码`、```代码块```、- / 1. 列表、# 标题、[文字](http链接)、裸链接。
+// 支持：段落、换行、**粗体**、`代码`、```代码块```、- / 1. 列表、# 标题、[文字](http链接)、裸链接、| 表格 |（v3.4）。
 // 不支持任何原始 HTML，链接只放行 http/https。
 
 function esc(s: string) {
@@ -66,8 +66,60 @@ function inline(src: string): string {
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => slots[Number(i)])
 }
 
+const TABLE_SEP = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/
+const TABLE_SEP_INLINE = /\|(\s*:?-{3,}:?\s*\|){2,}/
+
+function splitRow(line: string): string[] {
+  let t = line.trim()
+  if (t.startsWith('|'))
+    t = t.slice(1)
+  if (t.endsWith('|'))
+    t = t.slice(0, -1)
+  return t.split('|').map(c => c.trim())
+}
+
+/** 模型偶尔把整张表写在一行里：「| a | b | |---|---| | 1 | 2 |」→ 按分隔行的列数拆回多行 */
+export function unfoldInlineTable(line: string): string[] {
+  if (!TABLE_SEP_INLINE.test(line) || TABLE_SEP.test(line))
+    return [line]
+  const cells = splitRow(line)
+  const sepStart = cells.findIndex(c => /^:?-{3,}:?$/.test(c))
+  if (sepStart <= 0)
+    return [line]
+  let n = 0
+  while (sepStart + n < cells.length && /^:?-{3,}:?$/.test(cells[sepStart + n]))
+    n++
+  // 表头前面的单元格应正好是 n 个（再加一个行间空单元）
+  const head = cells.slice(0, sepStart).filter((c, i, a) => !(c === '' && i === a.length - 1))
+  if (n < 2 || head.length !== n)
+    return [line]
+  const rows: string[][] = [head, cells.slice(sepStart, sepStart + n)]
+  let i = sepStart + n
+  while (i < cells.length) {
+    if (cells[i] === '') {
+      i++
+      continue
+    }
+    rows.push(cells.slice(i, i + n))
+    i += n
+  }
+  return rows.map(r => `| ${r.join(' | ')} |`)
+}
+
+function renderTable(rows: string[]): string {
+  const head = splitRow(rows[0])
+  const body = rows.slice(2).map(splitRow)
+  const n = head.length
+  const th = head.map(c => `<th>${inline(c)}</th>`).join('')
+  const trs = body.map((r) => {
+    const cells = Array.from({ length: n }, (_, k) => r[k] ?? '')
+    return `<tr>${cells.map(c => `<td>${inline(c)}</td>`).join('')}</tr>`
+  }).join('')
+  return `<div class="ai-md-table"><table><thead><tr>${th}</tr></thead><tbody>${trs}</tbody></table></div>`
+}
+
 export function renderMarkdown(md: string): string {
-  const lines = String(md ?? '').replace(/\r\n?/g, '\n').split('\n')
+  const lines = String(md ?? '').replace(/\r\n?/g, '\n').split('\n').flatMap(unfoldInlineTable)
   const out: string[] = []
   let para: string[] = []
   let list: { type: 'ul' | 'ol', items: string[] } | null = null
@@ -108,6 +160,18 @@ export function renderMarkdown(md: string): string {
       while (++i < lines.length && !/^\s*```/.test(lines[i]))
         code.push(lines[i])
       out.push(`<pre><code>${esc(code.join('\n'))}</code></pre>`)
+      continue
+    }
+    // 表格：表头行 + 分隔行（|---|---|）+ 若干数据行
+    if (line.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1]) && splitRow(line).length >= 2) {
+      flushPara()
+      flushList()
+      const rows = [line, lines[i + 1]]
+      i += 2
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim())
+        rows.push(lines[i++])
+      i--
+      out.push(renderTable(rows))
       continue
     }
     const ul = /^\s*[-*•]\s+(.*)$/.exec(line)

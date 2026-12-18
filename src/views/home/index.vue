@@ -22,6 +22,7 @@ import { PanelPanelConfigStyleEnum } from '@/enums'
 import { VisitMode } from '@/enums/auth'
 import { router } from '@/router'
 import { t } from '@/locales'
+import { listenRemoteItemsChanged } from '@/utils/panelSync'
 
 interface ItemGroup extends Panel.ItemIconGroup {
   items?: Panel.ItemInfo[]
@@ -3800,19 +3801,27 @@ watch(() => panelState.panelConfig.logoText, (next) => {
 }, { immediate: true })
 
 let liveRefreshing = 0
+// v3.4：确认后再补一次延迟刷新（服务端写库与首次刷新赛跑、或另一个标签页刚执行完时，第一次拉到的可能还是旧数据）
+let lateRefreshTimer: ReturnType<typeof setTimeout> | undefined
 function handleItemsChanged(e?: Event) {
   const ops = (e as CustomEvent | undefined)?.detail?.ops
   if (Array.isArray(ops) && ops.length && applyLiveItemOps(ops)) {
     refreshFilteredView()
     nextTick(() => recalcCatalogDots())
   }
-  liveRefreshing++
-  getList().finally(() => {
-    liveRefreshing = Math.max(0, liveRefreshing - 1)
-    refreshFilteredView()
-    nextTick(() => recalcCatalogDots())
-  })
+  const reload = () => {
+    liveRefreshing++
+    getList().finally(() => {
+      liveRefreshing = Math.max(0, liveRefreshing - 1)
+      refreshFilteredView()
+      nextTick(() => recalcCatalogDots())
+    })
+  }
+  reload()
+  clearTimeout(lateRefreshTimer)
+  lateRefreshTimer = setTimeout(reload, 1500)
 }
+let stopRemoteItems: (() => void) | undefined
 
 /**
  * 搜索框回车：本地过滤有结果时打开第一个本地匹配并返回 true；
@@ -3838,6 +3847,8 @@ function openFirstLocalMatch(keyword: string): boolean {
 
 onMounted(() => {
   window.addEventListener('xpanel:items-changed', handleItemsChanged)
+  // 其它标签页（回收站恢复、待整理、AI 确认卡）改了数据：本页网格同步刷新
+  stopRemoteItems = listenRemoteItemsChanged()
   resetMobileViewportScale()
   updateIsMobile()
   window.addEventListener('resize', handleWindowResize, { passive: true })
@@ -3881,6 +3892,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('xpanel:items-changed', handleItemsChanged)
+  stopRemoteItems?.()
+  clearTimeout(lateRefreshTimer)
   setSortingCursor(false)
   setDescEditTouchListener(false)
   rightMenuDescEditing.value = false

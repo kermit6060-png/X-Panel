@@ -7,11 +7,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/url"
 	"os"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -48,6 +48,11 @@ type ToolCtx struct {
 	Searches int
 	// 本轮 check_links 的完整报告（QA r3 #1：名单由服务端写，模型漏写时补上）
 	LinkReport *LinkReport
+	// 新闻/联网搜索走的代理（aiConfig.newsProxy；空 = XPANEL_NEWS_PROXY 或直连，v3.4）
+	NewsProxy string
+	// 最近一次新闻检索是否所有源都连不上（v3.4：直出回答据此说“连不上”而不是“换关键词”）
+	NewsAllFailed bool
+	NewsSources   []SourceStat
 }
 
 type J = map[string]any
@@ -301,13 +306,19 @@ func RunTool(t *ToolCtx, name, rawArgs string) J {
 		}
 		t.Tainted = true
 		if news {
-			rows := NewsSearch(t.Ctx, q)
-			if len(rows) == 0 {
-				return failJ("没有找到相关新闻")
+			nr := NewsSearchEx(t.Ctx, q, t.NewsProxy)
+			if len(nr.Rows) == 0 {
+				f := failJ("没有找到相关新闻")
+				if nr.AllFailed {
+					f = failJ("新闻源都连不上（网络问题，不是关键词问题），不要让用户换关键词")
+				}
+				f["allFailed"] = nr.AllFailed
+				f["sources"] = nr.Sources
+				return f
 			}
-			return okJ(J{"query": q, "kind": "news", "untrusted": rows})
+			return okJ(J{"query": q, "kind": "news", "untrusted": nr.Rows, "sources": nr.Sources})
 		}
-		rows, err := BingSearch(t.Ctx, q)
+		rows, err := BingSearchVia(t.Ctx, q, t.NewsProxy)
 		if err != nil {
 			return failJ("联网搜索失败：" + err.Error())
 		}
@@ -500,10 +511,23 @@ var dateLayouts = []string{time.RFC1123Z, time.RFC1123, "Mon, 2 Jan 2006 15:04:0
 
 func parseDate(s string) (time.Time, bool) {
 	s = strings.TrimSpace(s)
+	if s == "" {
+		return time.Time{}, false
+	}
 	for _, l := range dateLayouts {
+		// 不带时区的写法（中新网 “2026-12-18 10:23:45”）按北京时间解析
+		if !strings.Contains(l, "MST") && !strings.Contains(l, "-0700") && !strings.Contains(l, "Z07") {
+			if t, err := time.ParseInLocation(l, s, cst); err == nil {
+				return t, true
+			}
+			continue
+		}
 		if t, err := time.Parse(l, s); err == nil {
 			return t, true
 		}
+	}
+	if n, err := strconv.ParseInt(s, 10, 64); err == nil && n > 1e9 && n < 1e10 {
+		return time.Unix(n, 0), true
 	}
 	return time.Time{}, false
 }
@@ -520,8 +544,14 @@ func fmtDate(s string) string {
 var reHTTPPrefix = regexp.MustCompile(`^https?://`)
 
 // BingSearch 普通网页搜索（Bing RSS）
-func BingSearch(ctx context.Context, q string) ([]WebRow, error) {
-	r, err := SafeFetch(ctx, "https://www.bing.com/search?format=rss&count=10&q="+url.QueryEscape(q), SafeFetchOptions{MaxBytes: 200 * 1024})
+func BingSearch(ctx context.Context, q string) ([]WebRow, error) { return BingSearchVia(ctx, q, "") }
+
+// BingSearchVia 同上，可走新闻代理（XPANEL_NEWS_PROXY / aiConfig.newsProxy）
+func BingSearchVia(ctx context.Context, q, proxy string) ([]WebRow, error) {
+	if proxy == "" {
+		proxy = NewsProxyFromEnv()
+	}
+	r, err := SafeFetch(ctx, "https://www.bing.com/search?format=rss&count=10&q="+url.QueryEscape(q), SafeFetchOptions{MaxBytes: 200 * 1024, Transport: ProxyTransport(proxy)})
 	if err != nil {
 		return nil, err
 	}
@@ -546,72 +576,6 @@ var (
 	reTitleTail  = regexp.MustCompile(`\s+-\s+[^-]{2,30}$`)
 	newsLookback = 3 * 24 * time.Hour
 )
-
-// NewsSearch 新闻：Google News RSS（带来源、发布时间），拿不到再用 Bing News RSS。
-// 只保留 3 天内的；按时间倒序。搜索词去掉“今天/最新”这类词，日期写进去反而搜不到。
-func NewsSearch(ctx context.Context, q string) []NewsRow {
-	query := strings.TrimSpace(reSpaces.ReplaceAllString(reNewsClean.ReplaceAllString(q, " "), " "))
-	if query == "" {
-		query = q
-	}
-	query = localizeNewsQuery(query)
-	reg := NewsRegionFor(query)
-	sources := []string{
-		"https://www.bing.com/news/search?format=rss&q=" + url.QueryEscape(query) + "&" + reg.Bing,
-		"https://news.google.com/rss/search?q=" + url.QueryEscape(query+" when:3d") + "&" + reg.Google,
-	}
-	cutoff := time.Now().Add(-newsLookback)
-	for _, src := range sources {
-		r, err := SafeFetch(ctx, src, SafeFetchOptions{MaxBytes: 300 * 1024, Timeout: 12 * time.Second})
-		if err != nil {
-			log.Printf("[ai-news] fetch failed src=%s err=%v", src, err)
-			continue
-		}
-		type row struct {
-			it  rssItem
-			t   time.Time
-			has bool
-		}
-		var list []row
-		for _, it := range rssItems(r.Text) {
-			if it.title == "" || !reHTTPPrefix.MatchString(it.link) {
-				continue
-			}
-			t, ok := parseDate(it.date)
-			if ok && t.Before(cutoff) {
-				continue
-			}
-			list = append(list, row{it, t, ok})
-		}
-		sort.SliceStable(list, func(i, j int) bool {
-			var a, b int64
-			if list[i].has {
-				a = list[i].t.UnixMilli()
-			}
-			if list[j].has {
-				b = list[j].t.UnixMilli()
-			}
-			return a > b
-		})
-		seen := map[string]bool{}
-		out := []NewsRow{}
-		for _, x := range list {
-			k := runeSlice(x.it.title, 24)
-			if seen[k] {
-				continue
-			}
-			seen[k] = true
-			out = append(out, NewsRow{Title: reTitleTail.ReplaceAllString(x.it.title, ""), URL: UnwrapNewsLink(x.it.link), Source: x.it.source, Date: fmtDate(x.it.date), Snippet: x.it.desc})
-			if len(out) >= 8 {
-				break
-			}
-		}
-		if len(out) > 0 {
-			return out
-		}
-	}
-	return nil
-}
 
 // opRank 排序用：move 排在 edit 后面，其余保持原顺序
 func opRank(v any) int {
