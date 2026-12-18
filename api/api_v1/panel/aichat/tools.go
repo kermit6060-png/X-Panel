@@ -328,10 +328,17 @@ func RunTool(t *ToolCtx, name, rawArgs string) J {
 		return okJ(J{"query": q, "kind": "web", "untrusted": rows})
 
 	case "check_links":
-		// 先读后台管家攒下的检测结果，再现场补测一小批没测过或过期的；每轮最多现场测 8 个、只测一次。
+		// 先读后台管家攒下的检测结果，再现场补测一小批没测过、过期或旧规则留下的失败记录；每轮最多现场测 8 个、只测一次。
+		// v3.4.1：浏览器式检测 + 分类（死链 / 疑似 / 可能拦截探测 / 证书警告），主人标记“忽略检测”的站不测不报。
+		ignored := IgnoredLinkIDs(t.DB, t.UserID)
 		var nav []Item
+		ignoredN := 0
 		for _, it := range d.Items {
 			if Probeable(it.URL) && !d.WebpageGroupIDs[it.GID] {
+				if ignored[it.ID] {
+					ignoredN++
+					continue
+				}
 				nav = append(nav, it)
 			}
 		}
@@ -344,16 +351,18 @@ func RunTool(t *ToolCtx, name, rawArgs string) J {
 		probedNow := 0
 		if !t.Probed {
 			t.Probed = true
-			var todo []Item
+			var legacyFails, todo []Item
 			for _, it := range nav {
 				h, ok := health[it.ID]
 				if !ok || h.CheckedAt < weekAgo || h.Url != it.URL {
 					todo = append(todo, it)
+				} else if _, _, legacy := HealthClass(h, it.URL); legacy && h.FailCount > 0 {
+					legacyFails = append(legacyFails, it) // 旧规则（HEAD）判的失败：优先按新规则复测
 				}
 			}
-			todo = limitItems(todo, 8)
+			todo = limitItems(append(legacyFails, todo...), 8)
 			if len(todo) > 0 {
-				res := ProbeAndRecord(t.Ctx, t.DB, t.UserID, todo, health)
+				res := ProbeAndRecordVia(t.Ctx, t.DB, t.UserID, todo, health, LinkProxy(t.NewsProxy))
 				probedNow = len(res)
 				for _, r := range res {
 					h := health[r.ID]
@@ -362,21 +371,38 @@ func RunTool(t *ToolCtx, name, rawArgs string) J {
 				}
 			}
 		}
-		rep := &LinkReport{Total: len(nav), ProbedNow: probedNow, Dead: []LinkEntry{}, Suspect: []LinkEntry{}}
-		entry := func(it Item, h models.ItemHealth) LinkEntry {
+		rep := &LinkReport{Total: len(nav) + ignoredN, ProbedNow: probedNow, IgnoredCount: ignoredN,
+			Dead: []LinkEntry{}, Suspect: []LinkEntry{}, Blocked: []LinkEntry{}, CertWarn: []LinkEntry{}}
+		entry := func(it Item, h models.ItemHealth, class, reason string) LinkEntry {
 			b := t.brief([]SiteRef{d.ToRef(it)})[0]
-			return LinkEntry{ID: b.ID, Title: b.Title, URL: b.URL, Group: b.Group, Status: h.Status, Fails: h.FailCount, Reason: LinkReason(h.Status, h.Error)}
+			if reason == "" {
+				reason = LinkReason(h.Status, h.Error)
+			}
+			return LinkEntry{ID: b.ID, Title: b.Title, URL: b.URL, Group: b.Group, Status: h.Status, Fails: h.FailCount, Reason: reason, Class: class}
 		}
 		for _, it := range nav {
-			if h, ok := health[it.ID]; ok {
-				rep.Checked++
+			h, ok := health[it.ID]
+			if !ok {
+				continue
+			}
+			rep.Checked++
+			class, reason, _ := HealthClass(h, it.URL)
+			switch class {
+			case LinkFail:
 				if h.FailCount >= 2 {
-					rep.Dead = append(rep.Dead, entry(it, h))
-				} else if h.FailCount == 1 {
-					rep.Suspect = append(rep.Suspect, entry(it, h))
+					rep.Dead = append(rep.Dead, entry(it, h, class, reason))
+				} else {
+					rep.Suspect = append(rep.Suspect, entry(it, h, class, reason))
 				}
+			case LinkError:
+				rep.Suspect = append(rep.Suspect, entry(it, h, class, reason))
+			case LinkBlocked:
+				rep.Blocked = append(rep.Blocked, entry(it, h, class, reason))
+			case LinkCert:
+				rep.CertWarn = append(rep.CertWarn, entry(it, h, class, reason))
 			}
 		}
+		rep.Checked += ignoredN
 		rep.NotChecked = rep.Total - rep.Checked
 		BuildLinkReport(rep, LinkListCap)
 		t.LinkReport = rep
@@ -393,10 +419,13 @@ func RunTool(t *ToolCtx, name, rawArgs string) J {
 		}
 		dn, dRest := names(rep.Dead)
 		sn, sRest := names(rep.Suspect)
+		bn, bRest := names(rep.Blocked)
+		cn, cRest := names(rep.CertWarn)
 		return okJ(J{"total": rep.Total, "checked": rep.Checked, "notCheckedYet": rep.NotChecked, "probedThisTurn": probedNow,
-			"deadCount": rep.DeadCount, "suspectCount": rep.SuspectCount,
-			"dead": dn, "deadNotShown": dRest, "suspect": sn, "suspectNotShown": sRest, "summary": rep.Summary,
-			"note": "数量只用 deadCount / suspectCount（或直接引用 summary），不要自己数。完整名单（站名、网址、分组、原因）由系统自动附在你的回答后面，你不要再逐个列名单，也不要写“等”来省略；用一两句话说明结论和建议即可（例如：死链可以让我出一张删除确认卡）。死链 = 连续两次打不开；疑似 = 只失败过一次，可能是临时故障或对方拦截探测。局域网地址不检测。不要在同一轮反复调用本工具。"})
+			"deadCount": rep.DeadCount, "suspectCount": rep.SuspectCount, "blockedCount": rep.BlockedCount, "certWarningCount": rep.CertCount, "ignoredCount": rep.IgnoredCount,
+			"dead": dn, "deadNotShown": dRest, "suspect": sn, "suspectNotShown": sRest,
+			"blocked": bn, "blockedNotShown": bRest, "certWarning": cn, "certWarningNotShown": cRest, "summary": rep.Summary,
+			"note": "数量只用 deadCount / suspectCount / blockedCount / certWarningCount（或直接引用 summary），不要自己数。完整名单（站名、网址、分组、原因）由系统自动附在你的回答后面，你不要再逐个列名单，也不要写“等”来省略；用一两句话说明结论和建议即可。死链 = 连续两轮都确认打不开（域名不存在 / 小站两次 404 / 两次连接被拒或超时），可以建议出删除确认卡；疑似 = 失败过一轮或临时错误；可能拦截探测 = 大站风控、要登录、地区限制，浏览器一般能打开，绝对不要建议删除；证书警告 = 服务器这边证书校验没过，常是代理造成，也不要建议删除。局域网地址和主人标记“忽略检测”的站不检测。不要在同一轮反复调用本工具。"})
 
 	case "propose_changes":
 		rawChanges := args["changes"]

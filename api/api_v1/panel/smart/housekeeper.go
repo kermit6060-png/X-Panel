@@ -125,7 +125,8 @@ func RunSlice(ctx context.Context, db *gorm.DB, userID int, cfg aichat.AIConfig,
 		}
 	}
 	roundDone := len(batch) < linkBudget
-	results := aichat.ProbeAndRecord(ctx, db, userID, batch, nil)
+	// v3.4.1：浏览器式检测；直连失败时经代理（XPANEL_LINK_PROXY / AI 设置里的新闻代理 / XPANEL_NEWS_PROXY）再试一次
+	results := aichat.ProbeAndRecordVia(ctx, db, userID, batch, nil, aichat.LinkProxy(cfg.NewsProxy))
 	dead := 0
 	for _, r := range results {
 		if r.Fails >= 2 {
@@ -256,8 +257,24 @@ func GetInbox(db *gorm.DB, userID int) (*Inbox, error) {
 		}
 		return InboxEntry{Kind: kind, ItemID: id, Title: it.Title, URL: it.URL, GroupName: d.GroupNames[it.GID]}, true
 	}
+	// v3.4.1：死链提示只保留按新规则确认过的（旧版 HEAD 探测留下的、或已复测为拦截探测/证书警告的不再出现）
+	var deadIDs []int
+	for _, r := range rows {
+		if r.Kind == "dead" && r.Status == "open" {
+			deadIDs = append(deadIDs, r.ItemId)
+		}
+	}
+	deadHealth := aichat.HealthOf(db, userID, deadIDs)
 	for _, r := range rows {
 		key := r.Kind + ":" + itoa(r.ItemId)
+		if r.Kind == "dead" && r.Status == "open" {
+			if it, ok := d.ItemByID[r.ItemId]; ok {
+				h := deadHealth[r.ItemId]
+				if cl, _, _ := aichat.HealthClass(h, it.URL); cl != aichat.LinkFail || h.FailCount < 2 {
+					continue
+				}
+			}
+		}
 		if r.Status == "dismissed" {
 			dismissed[key] = true
 		}
@@ -412,6 +429,12 @@ func DismissInbox(db *gorm.DB, userID int, items []DismissItem) int {
 	for i, x := range items {
 		if i >= 200 {
 			break
+		}
+		// v3.4.1：忽略检测 / 取消忽略（站仍保留，只是不再做死链检测）
+		if x.Kind == "linkignore" || x.Kind == "linkunignore" {
+			aichat.SetLinkIgnored(db, userID, x.ItemID, x.Kind == "linkignore")
+			n++
+			continue
 		}
 		if x.Kind != "dead" && x.Kind != "desc" && x.Kind != "dup" && x.Kind != "stale" {
 			continue

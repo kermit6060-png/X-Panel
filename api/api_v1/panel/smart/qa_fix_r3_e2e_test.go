@@ -31,7 +31,7 @@ func r3Suspects(t *testing.T, e *env, n int) []string {
 		if err := e.db.Create(&m).Error; err != nil {
 			t.Fatal(err)
 		}
-		e.db.Create(&models.ItemHealth{UserId: 1, ItemId: int(m.ID), Url: u, Status: 0, FailCount: 1, Error: "dial tcp: i/o timeout", CheckedAt: now})
+		e.db.Create(&models.ItemHealth{UserId: 1, ItemId: int(m.ID), Url: u, Status: 0, FailCount: 1, Error: "[fail] 连接超时", CheckedAt: now})
 		names = append(names, title)
 	}
 	return names

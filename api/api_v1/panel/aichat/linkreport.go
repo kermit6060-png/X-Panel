@@ -26,6 +26,8 @@ type LinkEntry struct {
 	Status int    `json:"status"`
 	Fails  int    `json:"fails"`
 	Reason string `json:"reason"`
+	// Class v3.4.1 检测分类：fail | error | blocked | cert（见 linkcheck.go）
+	Class string `json:"class,omitempty"`
 }
 
 type LinkReport struct {
@@ -37,6 +39,12 @@ type LinkReport struct {
 	SuspectCount int         `json:"suspectCount"`
 	Dead         []LinkEntry `json:"dead"`
 	Suspect      []LinkEntry `json:"suspect"`
+	// v3.4.1：可能拦截探测（浏览器可打开）/ 证书警告 / 主人标记忽略检测的数量。这三类都不算死链。
+	BlockedCount int         `json:"blockedCount"`
+	CertCount    int         `json:"certWarningCount"`
+	IgnoredCount int         `json:"ignoredCount"`
+	Blocked      []LinkEntry `json:"blocked"`
+	CertWarn     []LinkEntry `json:"certWarning"`
 	Summary      string      `json:"summary"`
 	// Text 给用户看的完整报告（markdown）；Lists 只是名单部分（补在模型回答后面用）
 	Text  string `json:"text"`
@@ -58,7 +66,7 @@ func LinkReason(status int, errText string) string {
 		case strings.Contains(e, "reset"):
 			return "连接被重置"
 		case strings.Contains(e, "x509") || strings.Contains(e, "certificate") || strings.Contains(e, "tls"):
-			return "证书/HTTPS 错误"
+			return "证书警告（HTTPS 证书校验失败）"
 		}
 		return "打不开（连接失败）"
 	case status == 404:
@@ -101,19 +109,44 @@ func renderLinkList(head string, list []LinkEntry, cap int, more string) string 
 	return strings.Join(lines, "\n")
 }
 
+// LinkLegend 报告末尾的分类说明（v3.4.1）
+const LinkLegend = "分类说明：\n" +
+	"- 死链：连续两轮检测都确认打不开（每轮用浏览器方式请求两次）。只有这几种情况才算：域名确实不存在且连不上；普通小站两次都返回 404/410；两次都连接被拒绝或超时。\n" +
+	"- 疑似：只确认失败过一轮，或是 5xx、DNS 临时故障、连接被重置这类临时错误，下次检测会复测，不会因为临时错误升级成死链。\n" +
+	"- 可能拦截探测（浏览器可打开）：大站风控、需要登录、地区限制、跳到验证页，服务器的探测被挡，但你在浏览器里一般能正常打开，不算死链。\n" +
+	"- 证书警告：服务器这边 HTTPS 证书校验没过，常见原因是代理（Clash fake-ip / HTTPS 解密）或证书过期，不算死链。\n" +
+	"不想再检测某个站，可以把它标记为「忽略检测」。"
+
 // BuildLinkReport 生成完整报告文本。数量和名单同源，不可能对不上。
 func BuildLinkReport(r *LinkReport, cap int) {
 	if cap <= 0 {
 		cap = LinkListCap
 	}
 	r.DeadCount, r.SuspectCount = len(r.Dead), len(r.Suspect)
-	r.Summary = fmt.Sprintf("检测范围 %d 个网站导航站（不含网页收藏、局域网地址），已检测 %d 个；死链 %d 个，疑似 %d 个。",
-		r.Total, r.Checked, r.DeadCount, r.SuspectCount)
+	r.BlockedCount, r.CertCount = len(r.Blocked), len(r.CertWarn)
+	extra := ""
+	if r.BlockedCount > 0 {
+		extra += fmt.Sprintf("，可能拦截探测 %d 个", r.BlockedCount)
+	}
+	if r.CertCount > 0 {
+		extra += fmt.Sprintf("，证书警告 %d 个", r.CertCount)
+	}
+	if r.IgnoredCount > 0 {
+		extra += fmt.Sprintf("，忽略检测 %d 个", r.IgnoredCount)
+	}
+	r.Summary = fmt.Sprintf("检测范围 %d 个网站导航站（不含网页收藏、局域网地址），已检测 %d 个；死链 %d 个，疑似 %d 个%s。",
+		r.Total, r.Checked, r.DeadCount, r.SuspectCount, extra)
 	var parts []string
-	if s := renderLinkList(fmt.Sprintf("死链 %d 个（连续两次打不开）：", r.DeadCount), r.Dead, cap, "死链没有逐个列出，可在命令面板「待整理」里查看"); s != "" {
+	if s := renderLinkList(fmt.Sprintf("死链 %d 个（连续两轮确认打不开）：", r.DeadCount), r.Dead, cap, "死链没有逐个列出，可在命令面板「待整理」里查看"); s != "" {
 		parts = append(parts, s)
 	}
-	if s := renderLinkList(fmt.Sprintf("疑似 %d 个（只失败过一次，可能是临时故障或对方拦截探测，下次检测再确认）：", r.SuspectCount), r.Suspect, cap, "疑似没有逐个列出，下次检测后会更新"); s != "" {
+	if s := renderLinkList(fmt.Sprintf("疑似 %d 个（失败过一轮或临时错误，下次检测再确认）：", r.SuspectCount), r.Suspect, cap, "疑似没有逐个列出，下次检测后会更新"); s != "" {
+		parts = append(parts, s)
+	}
+	if s := renderLinkList(fmt.Sprintf("可能拦截探测（浏览器可打开）%d 个，不算死链：", r.BlockedCount), r.Blocked, cap, "没有逐个列出"); s != "" {
+		parts = append(parts, s)
+	}
+	if s := renderLinkList(fmt.Sprintf("证书警告 %d 个，不算死链：", r.CertCount), r.CertWarn, cap, "没有逐个列出"); s != "" {
 		parts = append(parts, s)
 	}
 	r.Lists = strings.Join(parts, "\n\n")
@@ -126,6 +159,9 @@ func BuildLinkReport(r *LinkReport, cap int) {
 	if r.NotChecked > 0 {
 		text += fmt.Sprintf("\n\n还有 %d 个站没检测过，后台每 30 分钟继续测一批，也可以在命令面板点“立即体检一批”。", r.NotChecked)
 	}
+	if r.Lists != "" {
+		text += "\n\n" + LinkLegend
+	}
 	r.Text = text
 }
 
@@ -135,7 +171,7 @@ func (r *LinkReport) ListedNames(cap int) []string {
 		cap = LinkListCap
 	}
 	var out []string
-	for _, l := range [][]LinkEntry{r.Dead, r.Suspect} {
+	for _, l := range [][]LinkEntry{r.Dead, r.Suspect, r.Blocked, r.CertWarn} {
 		for i, e := range l {
 			if i >= cap {
 				break
