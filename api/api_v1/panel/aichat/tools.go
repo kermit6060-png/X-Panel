@@ -556,13 +556,8 @@ func NewsSearch(ctx context.Context, q string) []NewsRow {
 	query = localizeNewsQuery(query)
 	reg := NewsRegionFor(query)
 	sources := []string{
-		"https://news.google.com/rss/search?q=" + url.QueryEscape(query+" when:3d") + "&" + reg.Google,
-		// Bing 原来不带市场参数，按服务器出口 IP 猜地区，中文“本地新闻”也会回外国来源（QA r3 #5）
 		"https://www.bing.com/news/search?format=rss&q=" + url.QueryEscape(query) + "&" + reg.Bing,
-	}
-	// 中文地区先用 Bing 新闻：它的链接能还原成原文地址；Google News 的链接是 news.google.com 跳转，国内打不开（QA r4）
-	if strings.HasPrefix(reg.Code, "zh") {
-		sources[0], sources[1] = sources[1], sources[0]
+		"https://news.google.com/rss/search?q=" + url.QueryEscape(query+" when:3d") + "&" + reg.Google,
 	}
 	cutoff := time.Now().Add(-newsLookback)
 	for _, src := range sources {
@@ -694,12 +689,12 @@ type NewsRegion struct {
 }
 
 var newsRegions = map[string]NewsRegion{
-	"zh-CN": {"zh-CN", "hl=zh-CN&gl=CN&ceid=CN:zh-Hans", "mkt=zh-CN&setlang=zh-hans&cc=CN"},
-	"zh-TW": {"zh-TW", "hl=zh-TW&gl=TW&ceid=TW:zh-Hant", "mkt=zh-TW&setlang=zh-hant&cc=TW"},
-	"zh-HK": {"zh-HK", "hl=zh-HK&gl=HK&ceid=HK:zh-Hant", "mkt=zh-HK&setlang=zh-hant&cc=HK"},
-	"en-US": {"en-US", "hl=en-US&gl=US&ceid=US:en", "mkt=en-US&setlang=en&cc=US"},
-	"en-GB": {"en-GB", "hl=en-GB&gl=GB&ceid=GB:en", "mkt=en-GB&setlang=en&cc=GB"},
-	"ja-JP": {"ja-JP", "hl=ja&gl=JP&ceid=JP:ja", "mkt=ja-JP&setlang=ja&cc=JP"},
+	"zh-CN": {"zh-CN", "hl=zh-CN&gl=CN&ceid=CN:zh-Hans", "setlang=zh-hans"},
+	"zh-TW": {"zh-TW", "hl=zh-TW&gl=TW&ceid=TW:zh-Hant", "setlang=zh-hant"},
+	"zh-HK": {"zh-HK", "hl=zh-HK&gl=HK&ceid=HK:zh-Hant", "setlang=zh-hant"},
+	"en-US": {"en-US", "hl=en-US&gl=US&ceid=US:en", "setlang=en"},
+	"en-GB": {"en-GB", "hl=en-GB&gl=GB&ceid=GB:en", "setlang=en"},
+	"ja-JP": {"ja-JP", "hl=ja&gl=JP&ceid=JP:ja", "setlang=ja"},
 }
 
 // NewsRegionFor 面板没有“地区”设置（本仓库里找不到），用环境变量 XPANEL_NEWS_REGION（默认 zh-CN）。

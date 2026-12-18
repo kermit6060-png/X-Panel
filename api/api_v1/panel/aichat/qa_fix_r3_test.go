@@ -215,7 +215,7 @@ func TestR3NewsRegion(t *testing.T) {
 		t.Errorf("localize: %q", q)
 	}
 	r := NewsRegionFor("国内 新闻")
-	if r.Code != "zh-CN" || !strings.Contains(r.Bing, "mkt=zh-CN") || !strings.Contains(r.Google, "gl=CN") {
+	if r.Code != "zh-CN" || !strings.Contains(r.Bing, "setlang=zh-hans") || !strings.Contains(r.Google, "gl=CN") {
 		t.Errorf("zh query → zh-CN: %+v", r)
 	}
 	if NewsRegionFor("apple").Code != "en-US" {
