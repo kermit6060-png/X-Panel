@@ -7,3 +7,6 @@ func TestStopCorrection(t *testing.T){
 func TestHealthIntent(t *testing.T){
  for _,s:=range []string{"健康报告","给我体检一下"}{ if !IsHealthIntent(s){t.Errorf("want health: %s",s)} }
 }
+func TestOrganizeIncomplete(t *testing.T){
+ if !IsOrganizeIntent("人工智能组，不完整 的修好"){t.Error("want organize")}
+}
