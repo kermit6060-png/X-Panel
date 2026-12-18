@@ -34,7 +34,7 @@ var (
 	// TurnGrace 预算用完后留给收尾回答的时间；budget+grace 是一轮的硬上限（55 秒，SSE 有 8 秒心跳）
 	TurnGrace = 25 * time.Second
 	// 单次模型调用时限的上下界
-	MaxCallTimeout = 40 * time.Second
+	MaxCallTimeout = 25 * time.Second
 	MinCallTimeout = 8 * time.Second
 	// ModelIdleTimeout 流式输出开始后中途停住这么久就判定卡死（QA r2 #1）
 	ModelIdleTimeout = 20 * time.Second

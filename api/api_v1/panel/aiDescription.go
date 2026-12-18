@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sun-panel/api/api_v1/common/apiReturn"
 	"sun-panel/api/api_v1/common/base"
+	"sun-panel/api/api_v1/panel/aichat"
 	"sun-panel/global"
 	"sun-panel/models"
 	"time"
@@ -136,8 +137,12 @@ func getAIConfig(c *gin.Context) AIConfig {
 		Model:    "auto",
 	}
 
-	// 从数据库读取用户配置 (moduleConfig name="aiConfig")
+	// AI 设置是面板级的：所有入口（对话/归类/描述）一律读管理员那一份，
+	// 不读当前登录用户自己的 module_config（普通用户改不了、残留的旧配置也不生效）。
 	userInfo, _ := base.GetCurrentUserInfo(c)
+	if owner := aichat.PanelConfigOwner(global.Db); owner > 0 {
+		userInfo.ID = uint(owner)
+	}
 	if userInfo.ID != 0 {
 		mCfg := models.ModuleConfig{}
 		if cfg, err := mCfg.GetConfigByUserIdAndName(global.Db, userInfo.ID, "aiConfig"); err == nil && cfg != nil {
@@ -164,6 +169,7 @@ func getAIConfig(c *gin.Context) AIConfig {
 			for key, dst := range map[string]*string{
 				"chatProvider": &config.ChatProvider, "chatApiKey": &config.ChatAPIKey,
 				"chatBaseUrl": &config.ChatBaseURL, "chatModel": &config.ChatModel,
+				"newsProxy": &config.NewsProxy,
 			} {
 				if v, ok := cfg[key]; ok {
 					if s, ok := v.(string); ok {

@@ -41,11 +41,6 @@ const regularApps = computed<AppItem[]>(() => [
     icon: 'lucide:sliders-horizontal',
   },
   {
-    name: t('apps.aiSettings.appName'),
-    componentName: 'AISettings',
-    icon: 'lucide:key-round',
-  },
-  {
     name: t('apps.apiKeys.appName'),
     componentName: 'ApiKeys',
     icon: 'lucide:key-square',
@@ -91,6 +86,13 @@ const adminApps = computed<AppItem[]>(() => {
   if (authStore.userInfo?.role !== 1)
     return []
   return [
+    {
+      // AI 设置是面板级全局配置（含 API Key），只有管理员能看能改
+      name: t('apps.aiSettings.appName'),
+      componentName: 'AISettings',
+      icon: 'lucide:key-round',
+      adminOnly: true,
+    },
     {
       name: t('adminSettingUsers.appName'),
       componentName: 'Users',
