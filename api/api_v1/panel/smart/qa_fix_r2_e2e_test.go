@@ -297,7 +297,7 @@ func TestR2CountsConsistent(t *testing.T) {
 	if b.Total != 9 || b.Bookmarks != 2 || b.Duplicates != 0 {
 		t.Errorf("dupes must be counted within nav sites only: %+v", b)
 	}
-	d, _ := e.chat("体检一下", step{tool: "site_health", args: map[string]any{"detail": "duplicates"}}, step{text: "ok"})
+	d, _ := e.chat("查一下重复站", step{tool: "site_health", args: map[string]any{"detail": "duplicates"}}, step{text: "ok"})
 	_ = d
 	tm := toolMsgs(e.bodies[1])
 	c := fmt.Sprint(tm[len(tm)-1]["content"])

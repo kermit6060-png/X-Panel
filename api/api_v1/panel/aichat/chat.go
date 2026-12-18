@@ -411,6 +411,18 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 		}
 	}
 
+	if !direct && IsStopOrCorrection(userText) {
+		reply = "好，先停在这里。面板没有改动，你想好了再告诉我下一步。"
+		direct = true
+		emit("delta", J{"text": reply})
+	}
+	if !direct && !guest && IsHealthIntent(userText) {
+		h := data.ComputeHealth()
+		reply = fmt.Sprintf("健康报告：共 %d 个站、%d 个分组。缺描述 %d 个，缺图标 %d 个，重复网址 %d 组。", h.NavTotal, len(data.Groups), len(h.NoDescription), len(h.NoIcon), len(h.DuplicateGroups))
+		direct = true
+		emit("delta", J{"text": reply})
+	}
+
 	// 意图预取：列举类、新闻类问题服务端先查，省掉模型“决定调工具”那一轮
 	if intent := DetectIntent(userText); intent != nil && !direct {
 		name := "web_search"
