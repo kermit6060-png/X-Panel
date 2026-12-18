@@ -274,7 +274,8 @@ function resetChat() {
 }
 
 // ---------------- 发送 ----------------
-function copyMsg(text: string) { navigator.clipboard?.writeText(text); message.success('已复制') }
+const copiedId = ref('')
+function copyMsg(text: string, id = '') { navigator.clipboard?.writeText(text); copiedId.value = id; message.success('已复制'); setTimeout(() => { if (copiedId.value === id) copiedId.value = '' }, 2000) }
 function retryLast() {
   const lastUser = [...msgs.value].reverse().find(m => m.role === 'user')
   if (!lastUser || sending.value) return
@@ -287,6 +288,7 @@ async function send() {
   if (!text || sending.value)
     return
   input.value = ''
+  if (/回收站/.test(text) && /(打开|看看|查看|显示)/.test(text)) { window.dispatchEvent(new CustomEvent('xpanel:tidy-open', { detail: { tab: 'trash' } })); msgs.value.push({ id: newId(), role: 'user', content: text }, { id: newId(), role: 'assistant', content: '回收站已打开。' }); return }
   msgs.value.push({ id: newId(), role: 'user', content: text })
   const replyId = newId()
   msgs.value.push({ id: replyId, role: 'assistant', content: '', streaming: true, status: '思考中' })
@@ -864,7 +866,7 @@ onBeforeUnmount(() => {
                 已处理
               </div>
               <div v-if="m.role === 'assistant' && m.content && !m.streaming" class="ai-chat-action-btns">
-                <NButton size="small" @click="copyMsg(m.content)">复制</NButton>
+                <NButton size="small" @click="copyMsg(m.content, m.id || m.content)">{{ copiedId === (m.id || m.content) ? '已复制' : '复制' }}</NButton>
                 <NButton size="small" @click="retryLast">重试</NButton>
               </div>
               <div v-if="m.canUndo" class="ai-chat-action-btns">

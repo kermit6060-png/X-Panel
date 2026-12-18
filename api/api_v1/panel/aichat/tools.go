@@ -566,7 +566,7 @@ func NewsSearch(ctx context.Context, q string) []NewsRow {
 	}
 	cutoff := time.Now().Add(-newsLookback)
 	for _, src := range sources {
-		r, err := SafeFetch(ctx, src, SafeFetchOptions{MaxBytes: 300 * 1024, Timeout: 6 * time.Second})
+		r, err := SafeFetch(ctx, src, SafeFetchOptions{MaxBytes: 300 * 1024, Timeout: 12 * time.Second})
 		if err != nil {
 			continue
 		}
