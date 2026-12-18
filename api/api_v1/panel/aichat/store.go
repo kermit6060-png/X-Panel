@@ -51,6 +51,8 @@ type TurnMeta struct {
 	Listed []MetaSite `json:"listed,omitempty"`
 	// Stopped 用户中途点了停止（保存的是已生成的部分）
 	Stopped bool `json:"stopped,omitempty"`
+	// ForeignList 这一轮列出的是新闻/联网结果（不是面板站）：之后的「第 N 个」不再往回找面板列表（v3.4.1）
+	ForeignList bool `json:"foreignList,omitempty"`
 }
 
 func SaveTurn(db *gorm.DB, sessionID, userText, reply string, meta TurnMeta) error {

@@ -27,9 +27,9 @@ type ValidateCtx struct {
 const TaintReason = "本轮读取过外部网页或搜索结果，为防注入，删除/移动/修改不能在同一轮生成确认卡；请让用户单独再发一条消息说明要改什么"
 
 // taintBlockedOps 被污染的一轮不接受的操作。add / create_group / batch_fill 仍可（添加前本来就要 inspect_url）
-var taintBlockedOps = map[string]bool{"delete": true, "move": true, "edit": true}
+var taintBlockedOps = map[string]bool{"delete": true, "move": true, "edit": true, "fill_icon": true}
 
-var validOps = map[string]bool{"add": true, "delete": true, "move": true, "edit": true, "create_group": true, "batch_fill": true}
+var validOps = map[string]bool{"add": true, "delete": true, "move": true, "edit": true, "create_group": true, "batch_fill": true, "fill_icon": true}
 
 var reCtrl = regexp.MustCompile(`[\x00-\x1F\x7F]`)
 
@@ -152,7 +152,7 @@ func ValidateChanges(rawList any, ctx ValidateCtx) (accepted []Change, rejected 
 		if hasItem {
 			snap = &Snapshot{Title: item.Title, URL: item.URL, Description: item.Description, GID: item.GID, GroupName: d.GroupNames[item.GID], IconJSON: item.IconJSON}
 		}
-		if c.Op == "delete" || c.Op == "move" || c.Op == "edit" {
+		if c.Op == "delete" || c.Op == "move" || c.Op == "edit" || c.Op == "fill_icon" {
 			// v3.4：模型给的 item_id 不可信（弱模型会编 id）。有站名时以站名为准核对/修复 id。
 			if fixed, why := repairItemID(d, c, item, hasItem); why != "" {
 				reject(why)
@@ -274,6 +274,13 @@ func ValidateChanges(rawList any, ctx ValidateCtx) (accepted []Change, rejected 
 			}
 			newGroupNames[t] = true
 			accepted = append(accepted, Change{Op: "create_group", Title: strp(t)})
+		case "fill_icon":
+			if HasIcon(item) {
+				reject(fmt.Sprintf("《%s》已经有图标", item.Title))
+				continue
+			}
+			mark(item.ID, "fill_icon")
+			accepted = append(accepted, Change{Op: "fill_icon", ItemID: item.ID, Title: strp(item.Title), Snapshot: snap})
 		case "batch_fill":
 			if batchFill {
 				reject("批量补描述只需要一条")
@@ -320,6 +327,12 @@ func DescribeChange(c Change) string {
 		return fmt.Sprintf("修改《%s》：%s", t, strings.Join(parts, "，"))
 	case "create_group":
 		return fmt.Sprintf("新建分组「%s」", deref(c.Title))
+	case "fill_icon":
+		t := deref(c.Title)
+		if t == "" && c.Snapshot != nil {
+			t = c.Snapshot.Title
+		}
+		return fmt.Sprintf("给《%s》补图标", t)
 	case "batch_fill":
 		return "给缺描述的站批量补描述"
 	}
@@ -505,7 +518,8 @@ func repairItemID(d *PanelData, c *Change, item Item, hasItem bool) (Item, strin
 		return Item{}, ""
 	}
 	if hasItem {
-		if sc, _ := FuzzyScore(name, item.Title); sc >= FuzzyMinScore {
+		// v3.4.1：错一个字不算“对得上”（「QA-R7-c」不能用来确认 id=QA-R7-a 的那个站）
+		if sc, how := FuzzyScore(name, item.Title); sc >= FuzzyMinScore && how != "错一个字" && how != "拼音近似" {
 			return Item{}, ""
 		}
 		if strings.EqualFold(searchHost(item.URL), strings.ToLower(name)) {

@@ -83,6 +83,14 @@ func changeApplied(db *gorm.DB, userID int, d *PanelData, c Change) int {
 			}
 		}
 		return appliedNo
+	case "fill_icon":
+		if it, ok := d.ItemByID[c.ItemID]; ok {
+			if HasIcon(it) {
+				return appliedYes
+			}
+			return appliedNo
+		}
+		return appliedUnknown
 	}
 	return appliedUnknown // batch_fill：没法从数据上判断
 }

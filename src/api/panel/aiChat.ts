@@ -1,7 +1,7 @@
 import { get, post } from '@/utils/request'
 import { useAuthStore } from '@/store'
 
-export type AiChangeOp = 'add' | 'delete' | 'move' | 'edit' | 'create_group' | 'batch_fill'
+export type AiChangeOp = 'add' | 'delete' | 'move' | 'edit' | 'create_group' | 'batch_fill' | 'fill_icon'
 
 export interface AiChange {
   index: number
@@ -60,6 +60,8 @@ export interface AiStreamHandlers {
   onDelta?: (text: string) => void
   onSites?: (sites: AiSite[]) => void
   onProposal?: (p: AiProposal) => void
+  // v3.4.1：纠正后旧卡被服务端作废
+  onProposalCancelled?: (id: string) => void
 }
 
 function apiBase() {
@@ -182,6 +184,7 @@ export async function aiChatStream(message: string, sessionId: string | null, h:
       case 'delta': h.onDelta?.(data.text || ''); break
       case 'sites': h.onSites?.(data.sites || []); break
       case 'proposal': h.onProposal?.(data); break
+      case 'proposal_cancelled': h.onProposalCancelled?.(data.id); break
       case 'done': result = data; break
       case 'error': failure = data.message || 'AI 调用失败'; break
     }

@@ -406,6 +406,14 @@ async function send() {
       onDelta: (t) => { msg.content += t; msg.status = ''; scrollBottom() },
       onSites: (s) => { msg.sites = dedupeSitesByUrl(s) },
       onProposal: (p) => { setProposal(msg, p) },
+      onProposalCancelled: (id) => {
+        const old = msgs.value.find(x => x.proposal?.id === id)
+        if (old && old.pstate !== 'running') {
+          applyServerStatus(old, 'cancelled')
+          saveMsgs()
+          bcPost({ type: 'proposal', id, status: 'cancelled' })
+        }
+      },
     }, abortCtrl.signal)
     if (!live())
       return
@@ -519,6 +527,20 @@ async function execChange(c: AiChange, m: Msg, ops: LiveOp[]): Promise<Undo | un
       must(await editGroup({ title: c.title } as any), '新建分组')
       ops.push({ op: 'create_group' })
       return undefined
+    }
+    case 'fill_icon': {
+      if (!s)
+        throw new Error('缺少原始数据')
+      let icon: any = letterIcon(s.title, s.url)
+      try {
+        const fav: any = await getSiteFavicon(s.url || '')
+        if (fav.code === 0 && fav.data?.iconUrl)
+          icon = { ...iconOf(), src: fav.data.iconUrl }
+      }
+      catch {}
+      must(await edit({ id: c.itemId, title: s.title, url: s.url, description: s.description, itemIconGroupId: s.gid, icon } as any), '补图标')
+      ops.push({ op: 'fill_icon', itemId: c.itemId, groupId: s.gid })
+      return async () => { must(await edit({ id: c.itemId, title: s.title, url: s.url, description: s.description, itemIconGroupId: s.gid, icon: iconOf(s.iconJson) } as any), '撤销补图标') }
     }
     case 'batch_fill': {
       let done = 0

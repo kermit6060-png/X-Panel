@@ -132,8 +132,8 @@ func fn(name, desc string, props map[string]any, required []string) ToolDef {
 var changeSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
-		"op":          map[string]any{"type": "string", "enum": []string{"add", "delete", "move", "edit", "create_group", "batch_fill"}},
-		"item_id":     map[string]any{"type": "integer", "description": "delete/move/edit 的站 id"},
+		"op":          map[string]any{"type": "string", "enum": []string{"add", "delete", "move", "edit", "create_group", "batch_fill", "fill_icon"}},
+		"item_id":     map[string]any{"type": "integer", "description": "delete/move/edit/fill_icon 的站 id"},
 		"url":         map[string]any{"type": "string", "description": "add/edit：网址"},
 		"title":       map[string]any{"type": "string", "description": "add/edit：站名；create_group：分组名"},
 		"description": map[string]any{"type": "string", "description": "add/edit：25 字内的一句话描述"},

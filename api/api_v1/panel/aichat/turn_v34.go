@@ -90,18 +90,18 @@ func IsSimpleList(text string) bool {
 
 // ---------------- 查重直出 ----------------
 
-var reDedupe = regexp.MustCompile(`^(?:请|麻烦)?(?:帮我|给我)?(?:查重|去重|查一下重复|找重复|重复的站|删重复|删掉重复|清理重复)(?:的)?(?:站|网站|一下|吧)*[。！!？?]*$`)
+var reDedupe = regexp.MustCompile(`^(?:请|麻烦)?(?:帮我|给我)?(?:查重|去重|查一下重复|查重复|找重复|重复的站|有没有重复|有重复吗|删重复|删掉重复|清理重复)(?:的)?(?:站|网站|一下|吧|吗)*[。！!？?]*$`)
 
 // IsDedupeIntent 「查重」「去重」
 func IsDedupeIntent(text string) bool {
-	return reDedupe.MatchString(strings.TrimSpace(text))
+	return reDedupe.MatchString(NormalizeIntentText(text))
 }
 
 // reDoAll 「都弄」「都处理一下」「全部处理」：跟在体检/健康报告后面说，等于“帮我整理”
 var reDoAll = regexp.MustCompile(`^(?:那)?(?:就)?(?:帮我)?(?:都|全都|全部|一起|一键)(?:弄|处理|整理|搞|修)(?:一下|了|掉|好)?(?:吧)?[。！!]*$`)
 
 // IsDoAllIntent 「都弄」
-func IsDoAllIntent(text string) bool { return reDoAll.MatchString(strings.TrimSpace(text)) }
+func IsDoAllIntent(text string) bool { return reDoAll.MatchString(NormalizeIntentText(text)) }
 
 // RunDedupe 重复网址直出确认卡：每组留 id 最小的，其余删除（进回收站）。0 次模型调用。
 func RunDedupe(t *ToolCtx) string {
@@ -155,13 +155,26 @@ var (
 // QA：批量添加卡几分钟）。标题用网址前面的词，没有就用域名；描述留空（确认后可“补描述”）。
 // 返回 propose_changes 参数；对不上返回 nil（交给模型）。
 func DirectAdd(d *PanelData, text string) map[string]any {
+	args, _, ask := directAdd(d, text)
+	if ask != "" {
+		return nil
+	}
+	return args
+}
+
+func directAdd(d *PanelData, text string) (map[string]any, string, string) {
+	note, ask := "", ""
+	args := func() map[string]any {
 	t := strings.TrimSpace(text)
 	if !reAddVerb.MatchString(t) || runeLen(t) > 600 {
 		return nil
 	}
 	locs := reURLInMsg.FindAllStringIndex(t, -1)
-	// 单个网址交给模型（它会抓页面写描述，一两轮就完）；两个以上才直出（批量逐个抓网页会拖到几分钟）
-	if len(locs) < 2 || len(locs) > LimitMaxChanges {
+	// 单个网址：只有「把 URL 加到 X组」这种分组说死的才直出（模型慢时不卡死）；没说分组的交给模型抓页面写描述
+	if len(locs) == 0 || len(locs) > LimitMaxChanges {
+		return nil
+	}
+	if len(locs) == 1 && !regexp.MustCompile(`(?:加到|加入|放到|存到|添加到|收藏到|加进).{1,20}(?:分组|组)`).MatchString(t) {
 		return nil
 	}
 	m := reAddGroup.FindStringSubmatch(t)
@@ -172,7 +185,8 @@ func DirectAdd(d *PanelData, text string) map[string]any {
 	if strings.HasPrefix(gname, "http") {
 		return nil
 	}
-	gid, _ := groupByName(d, gname)
+	var gid int
+	gid, note, ask = ResolveGroupForWrite(d, gname)
 	if gid == 0 {
 		return nil
 	}
@@ -194,16 +208,24 @@ func DirectAdd(d *PanelData, text string) map[string]any {
 		changes = append(changes, c)
 	}
 	return map[string]any{"summary": "添加到「" + d.GroupNames[gid] + "」", "changes": changes}
+	}()
+	if ask != "" {
+		return nil, "", ask
+	}
+	return args, note, ""
 }
 
 // RunDirectAdd 生成添加确认卡；ok=false 表示没处理（交给模型）
 func RunDirectAdd(t *ToolCtx, text string) (string, bool) {
-	args := DirectAdd(t.Data, text)
-	if args == nil {
+	args, note, ask := directAdd(t.Data, text)
+	if args == nil && ask == "" {
 		return "", false
 	}
 	if t.Guest || !t.Allowed["propose_changes"] {
 		return "你是访客，不能往面板里加站。登录面板主人的账号后才能添加。", true
+	}
+	if ask != "" {
+		return ask, true
 	}
 	res := RunTool(t, "propose_changes", toJSON(args))
 	rej, _ := res["rejected"].([]Rejected)
@@ -222,6 +244,9 @@ func RunDirectAdd(t *ToolCtx, text string) (string, bool) {
 		}
 		out += "\n\n没放进卡片的：" + strings.Join(rs, "；")
 	}
+	if note != "" {
+		out += "\n\n" + note
+	}
 	return out + "\n\n描述先留空，确认后说「补描述」我再批量补。", true
 }
 
@@ -236,12 +261,13 @@ func DeterministicFallback(t *ToolCtx, text, why string) string {
 			head += "\n\n" + strings.TrimPrefix(notes[0], "面板体检（服务端已算好，直接引用）：") + "\n\n"
 		}
 	}
-	if t != nil && t.Search != nil && t.Data != nil {
+	// v3.4.1：写操作（删/移/加…）超时只说“没改动”，不拿搜索结果凑数；问题里抠不出主题词（「我第一次用，有什么建议」）也不搜，免得列出不相干的站
+	if reWriteVerbs.MatchString(text) {
+		return head + "面板没有任何改动。稍后再说一次；简单的「删除 某站」「把 某站 移到 某分组」不需要模型，可以直接用。"
+	}
+	if t != nil && t.Search != nil && t.Data != nil && ExtractTopic(text) != "" {
 		t.Search.embedDown = true // 兜底只用关键词，不再等向量接口
 		q := ExtractTopic(text)
-		if q == "" {
-			q = text
-		}
 		hits := t.Search.Search(runeSlice(q, 60), 6)
 		if len(hits) > 0 {
 			lines := make([]string, len(hits))
@@ -252,7 +278,7 @@ func DeterministicFallback(t *ToolCtx, text, why string) string {
 				}
 				lines[i] = fmt.Sprintf("- %s%s（%s）", MdLink(h.Item.Title, h.Item.URL), d, t.Data.GroupNames[h.Item.GID])
 			}
-			return head + "先按关键词在收藏里找到这些：\n\n" + strings.Join(lines, "\n") + "\n\n稍后再问一次，我再细答。"
+			return head + "你找的可能是这些：\n\n" + strings.Join(lines, "\n") + "\n\n稍后再问一次，我再细答。"
 		}
 	}
 	return head + "这些说法不需要模型、随时可用：「健康报告」「检测死链」「查重」「帮我整理」「有哪些视频网站」「删除 某站」「把 某站 移到 某分组」「今天有什么新闻」。"
@@ -272,7 +298,7 @@ func LongAskPrefetch(t *ToolCtx, text string) []string {
 	var notes []string
 	if reAskHealth.MatchString(text) {
 		h := t.Data.ComputeHealth()
-		notes = append(notes, fmt.Sprintf("面板体检（服务端已算好，直接引用）：共 %d 个网站导航站、%d 个分组；缺描述 %d 个，缺图标 %d 个，重复网址 %d 组。", h.NavTotal, len(t.Data.Groups), len(h.NoDescription), len(h.NoIcon), len(h.DuplicateGroups)))
+		notes = append(notes, fmt.Sprintf("面板体检（服务端已算好，直接引用）：共 %d 个网站导航站、%d 个分组；缺描述 %d 个，缺图标 %d 个，重复网址 %d 组。", h.NavTotal, t.Data.NavStats().Groups, len(h.NoDescription), len(h.NoIcon), len(h.DuplicateGroups)))
 	}
 	return notes
 }

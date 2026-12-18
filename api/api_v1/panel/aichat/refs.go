@@ -64,17 +64,31 @@ func ComputeListed(reply string, d *PanelData, seen map[int]SiteRef, order []int
 // LastListed 会话里最近列出的站：list = 最近一次列出 ≥2 个站的列表（“第二个”“这些”按它），
 // recent = 最近一条助手消息提到的站（“它”按它）。只往回看 4 条助手消息。
 func LastListed(db *gorm.DB, sessionID string) (list, recent []MetaSite) {
+	list, recent, _ = LastListedFull(db, sessionID)
+	return
+}
+
+// LastListedFull 同 LastListed；foreign=true 表示最近一次列出的是新闻/联网结果（不是面板里的站）。
+// 这时「第二个」「它」说的是那些结果，不能再往回找更早的面板列表（v3.4.1：看完新闻说「删除第二个」删掉了面板站）。
+func LastListedFull(db *gorm.DB, sessionID string) (list, recent []MetaSite, foreign bool) {
 	if db == nil || sessionID == "" {
-		return nil, nil
+		return nil, nil, false
 	}
 	var rows []models.AiMessage
 	if db.Where("session_id = ? AND role = ?", sessionID, "assistant").Order("id DESC").Limit(4).Find(&rows).Error != nil {
-		return nil, nil
+		return nil, nil, false
 	}
 	for i, row := range rows {
 		var m TurnMeta
 		if row.Meta == "" || json.Unmarshal([]byte(row.Meta), &m) != nil {
 			continue
+		}
+		if m.ForeignList && list == nil {
+			if i == 0 {
+				return nil, nil, true
+			}
+			// 更早的面板列表已经被新闻/联网结果“盖住”：序号不再指它
+			return recent, recent, true
 		}
 		l := m.Listed
 		if len(l) == 0 {
@@ -93,16 +107,55 @@ func LastListed(db *gorm.DB, sessionID string) (list, recent []MetaSite) {
 	if list == nil {
 		list = recent
 	}
-	return list, recent
+	return list, recent, false
+}
+
+// ForeignRefHint 上一轮列的是新闻/联网结果，用户又在用「第 N 个/它/这些」：告诉模型指的是那些结果，不是面板站
+func ForeignRefHint(text string) string {
+	if reRefOrdinal.MatchString(text) || reRefLast.MatchString(text) || reRefPlural.MatchString(text) || reRefSingular.MatchString(text) {
+		return "（系统：上一轮列出的是新闻/联网搜索结果，不是面板里的站。用户说的序号或「它/这些」指那些结果；不要把它当成面板里的站去删除、移动或修改，拿不准就先问用户。）"
+	}
+	return ""
+}
+
+var reMdLinkAny = regexp.MustCompile(`\[[^\]\n]{1,200}\]\((https?://[^\s)]+)\)`)
+
+// CountForeignLinks 回答里不是面板站的链接数（新闻、联网结果）
+func CountForeignLinks(reply string, d *PanelData) int {
+	n := 0
+	for _, m := range reMdLinkAny.FindAllStringSubmatch(reply, -1) {
+		if d == nil {
+			n++
+			continue
+		}
+		if _, ok := d.FindByURL(m[1]); !ok {
+			n++
+		}
+	}
+	return n
 }
 
 var (
-	reRefOrdinal  = regexp.MustCompile(`第\s*([一二两三四五六七八九十\d]{1,3})\s*(?:个|条|项|名|家|款)?(?:站|网站|站点)?`)
+	// v3.4.1：必须带量词（第一个/第2条/第三站），且后面不是「分组/次/页/天…」：「第一个分组」「第一次」「第2页」不是指代
+	reRefOrdinal  = regexp.MustCompile(`第\s*([一二两三四五六七八九十\d]{1,3})\s*(?:个|条|项|名|家|款|站|网站|站点)(?:站|网站|站点)?`)
+	reOrdinalNotRef = regexp.MustCompile(`^\s*(?:分组|组|次|页|天|步|位|级|章|节|季|集|期|行|列|版|号|周|月|年|小时|分钟|问题|新闻|结果|链接|消息|条新闻)`)
 	reRefLast     = regexp.MustCompile(`(?:最后一个|最后那个|最后一条|倒数第一个)(?:站|网站)?`)
 	reRefPlural   = regexp.MustCompile(`(?:上面|刚才|刚刚|前面)?(?:它们|这些站|这些网站|那些站|这几个站|这几个|那几个|上面几个|上面这些|刚才这些|前面这些)`)
 	reRefSingular = regexp.MustCompile(`(?:刚才|刚刚|上面|前面|上一个说的)?(?:那个站|这个站|那个网站|这个网站|那个|这一个)|它`)
 	reRefLead     = regexp.MustCompile(`^(?:刚才|刚刚|上面|前面)(?:那个|这个)`)
 )
+
+// refFollowOK 「那个」后面可以直接跟的字（动词、语气词）；跟别的汉字多半是“那个+名词”，不是指代
+const refFollowOK = "是的呢吗吧啊呀还也能可要删移放改加打用怎好有在给帮挪去再先别不就到太很挺被让"
+
+func firstRune(s string) rune {
+	for _, r := range s {
+		return r
+	}
+	return 0
+}
+
+func reRefOrdinalSub(s string) [][]int { return reRefOrdinal.FindAllStringSubmatchIndex(s, -1) }
 
 var cnDigits = map[rune]int{'一': 1, '二': 2, '两': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9}
 
@@ -158,16 +211,31 @@ func ResolveRefsCtx(text string, listed, recent []MetaSite) (string, []MetaSite,
 	}
 	var used []MetaSite
 	ambiguous := false
-	out := reRefOrdinal.ReplaceAllStringFunc(text, func(m string) string {
-		sub := reRefOrdinal.FindStringSubmatch(m)
-		n := parseOrdinal(sub[1])
+	// 本轮自己贴了网址（「把这个站 https://… 加到 X」「这几个 https://…」）：指代说的是新网址，不按上一轮解析
+	if reURLInMsg.MatchString(text) {
+		return text, nil, false
+	}
+	var ob strings.Builder
+	olast := 0
+	for _, loc := range reRefOrdinalSub(text) {
+		ob.WriteString(text[olast:loc[0]])
+		olast = loc[1]
+		m := text[loc[0]:loc[1]]
+		if reOrdinalNotRef.MatchString(text[loc[1]:]) {
+			ob.WriteString(m)
+			continue
+		}
+		n := parseOrdinal(text[loc[2]:loc[3]])
 		if n <= 0 || n > len(listed) {
 			ambiguous = true
-			return m
+			ob.WriteString(m)
+			continue
 		}
 		used = append(used, listed[n-1])
-		return "《" + listed[n-1].Title + "》"
-	})
+		ob.WriteString("《" + listed[n-1].Title + "》")
+	}
+	ob.WriteString(text[olast:])
+	out := ob.String()
 	out = reRefLast.ReplaceAllStringFunc(out, func(string) string {
 		s := listed[len(listed)-1]
 		used = append(used, s)
@@ -198,6 +266,12 @@ func ResolveRefsCtx(text string, listed, recent []MetaSite) (string, []MetaSite,
 			}
 			if (m == "那个" || m == "这一个") && runeLen(text) > 16 && !reRefLead.MatchString(text) {
 				skip = true
+			}
+			// 「那个新闻」「这一个分类」：后面跟的是别的名词，说的不是站（v3.4.1）
+			if strings.HasSuffix(m, "那个") || strings.HasSuffix(m, "这一个") {
+				if r := firstRune(after); isHan(r) && !strings.ContainsRune(refFollowOK, r) {
+					skip = true
+				}
 			}
 			b.WriteString(out[last:loc[0]])
 			last = loc[1]

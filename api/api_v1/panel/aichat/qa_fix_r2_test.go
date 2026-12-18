@@ -275,7 +275,7 @@ func TestR2HistoryOrganize(t *testing.T) {
 		t.Errorf("GroupTopic")
 	}
 	changes, st := PlanOrganize(testPanel(), nil)
-	if st["move"] != 1 || st["dup"] != 0 || len(changes) != 1 { // Youtube → 视频；文章在网页收藏，不算重复、也不算缺描述
+	if st["move"] != 1 || st["dup"] != 0 || st["noIcon"] != 3 || len(changes) != 4 { // Youtube → 视频 + 3 个缺图标补图标；文章在网页收藏，不算重复/缺描述/缺图标
 		t.Errorf("plan: %v %v", changes, st)
 	}
 }

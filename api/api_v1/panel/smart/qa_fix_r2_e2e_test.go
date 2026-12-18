@@ -121,8 +121,17 @@ func TestR2OrganizeDirectCard(t *testing.T) {
 	if !strings.Contains(all, "把《Youtube》从「谷歌」移到「视频资讯」") || !strings.Contains(all, "删除《Netflix 2》") {
 		t.Errorf("organize changes wrong: %s", all)
 	}
-	if strings.Contains(all, "Gmail") || strings.Contains(all, "私密") || strings.Contains(all, "纽约时报") {
-		t.Errorf("organize must not touch unrelated / webpage items: %s", all)
+	// 2026-12-18 起缺图标归整理：Gmail/私密站只许以补图标出现，网页收藏（纽约时报）仍不许碰
+	if strings.Contains(all, "纽约时报") {
+		t.Errorf("organize must not touch webpage items: %s", all)
+	}
+	for _, tx := range texts {
+		if (strings.Contains(tx, "Gmail") || strings.Contains(tx, "私密")) && !strings.Contains(tx, "补图标") {
+			t.Errorf("unrelated item touched beyond fill_icon: %s", tx)
+		}
+	}
+	if !strings.Contains(all, "补图标") || !strings.Contains(d.Reply, "补图标") {
+		t.Errorf("organize must include fill_icon: %s / %q", all, d.Reply)
 	}
 	if !strings.Contains(d.Reply, "确认卡") || !strings.Contains(d.Reply, "回收站") {
 		t.Errorf("reply: %q", d.Reply)

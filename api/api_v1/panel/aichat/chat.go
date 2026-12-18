@@ -352,8 +352,17 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 	}
 	history := LoadHistory(db, sessionID, HistoryMessages)
 	// v3.4 指代：「第一个」「它」「这些」按上一轮列出的站由服务端解析；workText 给服务端直出逻辑用，原话照常存库
-	listed, recent := LastListed(db, sessionID)
-	workText, refs, refAmb := ResolveRefsCtx(userText, listed, recent)
+	// v3.4.1 纠正：「不对，我说的是 B」「算了，删除 A」——去掉纠正开头，后半句当新请求；只给了站名时沿用上一张卡的操作
+	intentText := userText
+	supersedeID := ""
+	if rest, ok := SplitCorrection(userText); ok {
+		intentText = rest
+		if cmd, oldID := RetargetLastProposal(db, sessionID, in.Who.UserID, data, rest); cmd != "" && !guest {
+			intentText, supersedeID = cmd, oldID
+		}
+	}
+	listed, recent, foreignList := LastListedFull(db, sessionID)
+	workText, refs, refAmb := ResolveRefsCtx(intentText, listed, recent)
 	tools := ToolDefs(guest)
 	allowed := map[string]bool{}
 	for _, t := range tools {
@@ -379,8 +388,12 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 	modelUser := userText
 	if hint := RefHint(refs, refAmb, listed); hint != "" {
 		modelUser += "\n" + hint
+	} else if foreignList {
+		if hint := ForeignRefHint(intentText); hint != "" {
+			modelUser += "\n" + hint
+		}
 	}
-	if notes := LongAskPrefetch(tc, userText); len(notes) > 0 {
+	if notes := LongAskPrefetch(tc, intentText); len(notes) > 0 {
 		modelUser += "\n（系统：" + strings.Join(notes, "；") + "）"
 	}
 	messages = append(messages, ChatMsg{Role: "user", Content: modelUser})
@@ -402,7 +415,7 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 	}
 
 	// 「帮我整理」「都弄」：服务端算好候选改动直接出确认卡，0 次模型调用（QA r2 #1：原来 2/2 超时、从不出卡）
-	if !direct && (IsOrganizeIntent(userText) || IsDoAllIntent(userText)) {
+	if !direct && (IsOrganizeIntent(intentText) || IsDoAllIntent(intentText)) {
 		emit("progress", J{"text": toolLabel("propose_changes"), "tool": "propose_changes"})
 		t0 := time.Now()
 		reply = RunOrganize(tc)
@@ -412,7 +425,7 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 	}
 
 	// 「查重」：重复网址直接出删除确认卡（v3.4）
-	if !direct && IsDedupeIntent(userText) {
+	if !direct && IsDedupeIntent(intentText) {
 		emit("progress", J{"text": toolLabel("propose_changes"), "tool": "propose_changes"})
 		reply = RunDedupe(tc)
 		trace = append(trace, TraceEntry{Name: "pre:dedupe", OK: tc.Proposal != nil})
@@ -436,11 +449,17 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 			reply = r
 			trace = append(trace, TraceEntry{Name: "pre:direct_write", OK: tc.Proposal != nil})
 			direct = true
+			if supersedeID != "" && tc.Proposal != nil {
+				if ok, _ := SetProposalStatusGuarded(db, supersedeID, in.Who.UserID, "cancelled", nil, "pending"); ok {
+					reply += "\n\n上一张确认卡已作废，以这张为准。"
+					emit("proposal_cancelled", J{"id": supersedeID})
+				}
+			}
 			emit("delta", J{"text": reply})
 		}
 	}
 	// 「我的面板有几个站」：统一口径直出，只列真实存在的分组（QA r4 D3）
-	if !direct && IsCountOnly(userText) {
+	if !direct && IsCountOnly(intentText) {
 		reply = RenderCount(data, guest)
 		trace = append(trace, TraceEntry{Name: "pre:count", OK: true})
 		direct = true
@@ -448,7 +467,7 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 	}
 
 	// 「检测死链 / 哪些站打不开」：服务端直出完整报告，0 次模型调用（QA r3 #1：模型只列 4 个就写“等”）
-	if !direct && !guest && allowed["check_links"] && IsLinkCheckIntent(userText) {
+	if !direct && !guest && allowed["check_links"] && IsLinkCheckIntent(intentText) {
 		emit("progress", J{"text": toolLabel("check_links"), "tool": "check_links"})
 		t0 := time.Now()
 		result := RunTool(tc, "check_links", "{}")
@@ -461,20 +480,25 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 		}
 	}
 
-	if !direct && IsStopOrCorrection(userText) {
+	if !direct && IsStopOrCorrection(intentText) {
 		reply = "好，先停在这里。面板没有改动，你想好了再告诉我下一步。"
 		direct = true
 		emit("delta", J{"text": reply})
 	}
-	if !direct && !guest && IsHealthIntent(userText) {
+	if !direct && IsShortAffirm(intentText) {
+		reply = "好。提醒一句：要改面板得点确认卡上的确认，我才执行；你也可以直接说下一步，比如「帮我整理」或「健康报告」。"
+		direct = true
+		emit("delta", J{"text": reply})
+	}
+	if !direct && !guest && IsHealthIntent(intentText) {
 		h := data.ComputeHealth()
-		reply = fmt.Sprintf("健康报告：共 %d 个站、%d 个分组。缺描述 %d 个，缺图标 %d 个，重复网址 %d 组。", h.NavTotal, len(data.Groups), len(h.NoDescription), len(h.NoIcon), len(h.DuplicateGroups))
+		reply = fmt.Sprintf("健康报告：共 %d 个站、%d 个分组。缺描述 %d 个，缺图标 %d 个，重复网址 %d 组。", h.NavTotal, data.NavStats().Groups, len(h.NoDescription), len(h.NoIcon), len(h.DuplicateGroups))
 		direct = true
 		emit("delta", J{"text": reply})
 	}
 
 	// 意图预取：列举类、新闻类问题服务端先查，省掉模型“决定调工具”那一轮
-	if intent := DetectIntent(userText); intent != nil && !direct {
+	if intent := DetectIntent(intentText); intent != nil && !direct {
 		name := "web_search"
 		args := J{"query": intent.Query, "news": true}
 		if intent.Kind == "list" {
@@ -488,8 +512,8 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 			result := RunTool(tc, name, argStr)
 			okv, _ := result["ok"].(bool)
 			trace = append(trace, TraceEntry{Name: "pre:" + name, Args: argStr, OK: okv, Ms: time.Since(t0).Milliseconds()})
-			wantsAll := reWantsAll.MatchString(userText)
-			simple := IsSimpleList(userText)
+			wantsAll := reWantsAll.MatchString(intentText)
+			simple := IsSimpleList(intentText)
 			sites, _ := result["sites"].([]TopicRow)
 			maybe, _ := result["maybe"].([]TopicRow)
 			if intent.Kind == "list" && okv && len(sites) > 0 && (wantsAll || simple) {
@@ -506,7 +530,7 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 				// 新闻一律服务端直出：0 次模型调用，链接完整不会被截断
 				rows, _ := result["untrusted"].([]NewsRow)
 				if !okv || len(rows) == 0 {
-					q := NewsQuery(userText)
+					q := NewsQuery(intentText)
 					if q == "" {
 						q = "要闻"
 					}
@@ -519,7 +543,7 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 						reply = fmt.Sprintf("最近 3 天没找到和「%s」相关的新闻（新闻源是通的）。可以问“今天有什么新闻”看看要闻。", q)
 					}
 				} else {
-					reply = RenderNews(userText, rows)
+					reply = RenderNews(intentText, rows)
 				}
 				direct = true
 				emit("delta", J{"text": reply})
@@ -776,6 +800,9 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 		meta.ProposalID = tc.Proposal.ID
 	}
 	meta.Listed = ComputeListed(reply, data, tc.Seen, tc.SeenOrder)
+	if fl := CountForeignLinks(reply, data); fl >= 1 && fl > len(meta.Listed) {
+		meta.ForeignList = true
+	}
 	meta.Stopped = stopped
 	_ = SaveTurn(db, sessionID, userText, reply, meta)
 	usedTrace := append(trace, TraceEntry{Name: "_models", Args: strings.Join(used, ","), OK: errMsg == ""})

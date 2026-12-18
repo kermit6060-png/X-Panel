@@ -29,7 +29,7 @@ var (
 	reBulkWords   = regexp.MustCompile(`重复|死链|打不开|失效|全部|所有|没有描述|没描述|没图标|整个`)
 	reGroupDelete = regexp.MustCompile(`分组$|这个分组|这个组$`)
 
-	reCountOnly = regexp.MustCompile(`^(?:我的|这个|你的)?(?:面板|收藏|导航|首页)?(?:里|上|中)?(?:现在|目前)?(?:一共|总共|共)?(?:有)?(?:几|多少)个?(?:网站|站点|站|分组|组)(?:和(?:几|多少)个?(?:网站|站点|站|分组|组))?(?:呀|啊|呢|吗)?$`)
+	reCountOnly = regexp.MustCompile(`^(?:我|我的|这个|你的)?(?:面板|收藏|导航|首页)?(?:里|上|中)?(?:现在|目前)?(?:一共|总共|共)?(?:有)?(?:几|多少)个?(?:网站|站点|站|分组|组)(?:和(?:几|多少)个?(?:网站|站点|站|分组|组))?(?:呀|啊|呢|吗)?$`)
 
 	reTextConfirm = regexp.MustCompile(`(回|回复|回一句|说一声|说一句|打|输入|发)[^。！\n]{0,8}[「“"']?确认(删除|执行|移动|修改|添加)?|(没法|无法|不能)[^。！\n]{0,6}(弹出|生成|出)[^。！\n]{0,4}确认卡`)
 )
@@ -77,32 +77,48 @@ const ItemSureScore = 85
 
 // DirectWrite 简单的删除/移动指令：站名、分组名都能唯一对上时，返回要交给 propose_changes 的参数；否则 nil（交给模型）
 func DirectWrite(d *PanelData, text string) map[string]any {
-	t := strings.TrimSpace(reTrailPunct.ReplaceAllString(strings.TrimSpace(text), ""))
-	if t == "" || runeLen(t) > 80 || strings.ContainsAny(t, "\n") || reBulkWords.MatchString(t) {
+	args, _, ask := directWrite(d, text)
+	if ask != "" {
 		return nil
+	}
+	return args
+}
+
+// directWrite 同 DirectWrite；note = 分组名是按近似理解的说明，ask = 分组有多个近似候选时要问用户的话（不出卡）
+func directWrite(d *PanelData, text string) (map[string]any, string, string) {
+	t := strings.TrimSpace(reTrailPunct.ReplaceAllString(NormalizeIntentText(text), ""))
+	if t == "" || runeLen(t) > 80 || strings.ContainsAny(t, "\n") || reBulkWords.MatchString(t) {
+		return nil, "", ""
 	}
 	if m := reDirectMove.FindStringSubmatch(t); m != nil {
 		names := reNameSplit.Split(m[1], -1)
-		gname := cleanName(reGroupTail.ReplaceAllString(strings.TrimSpace(m[2]), ""))
-		gid, _ := groupByName(d, gname)
-		if gid == 0 {
-			return nil
-		}
-		var changes []any
+		var items []Item
 		for _, n := range names {
 			it, ok := findItemByName(d, cleanName(n))
 			if !ok {
-				return nil
+				return nil, "", ""
 			}
+			items = append(items, it)
+		}
+		gname := cleanName(reGroupTail.ReplaceAllString(strings.TrimSpace(m[2]), ""))
+		gid, note, ask := ResolveGroupForWrite(d, gname)
+		if ask != "" {
+			return nil, "", ask
+		}
+		if gid == 0 {
+			return nil, "", ""
+		}
+		var changes []any
+		for _, it := range items {
 			changes = append(changes, map[string]any{"op": "move", "item_id": float64(it.ID), "group_id": float64(gid), "group_name": d.GroupNames[gid]})
 		}
 		if len(changes) == 0 {
-			return nil
+			return nil, "", ""
 		}
-		return map[string]any{"summary": "移动到「" + d.GroupNames[gid] + "」", "changes": changes}
+		return map[string]any{"summary": "移动到「" + d.GroupNames[gid] + "」", "changes": changes}, note, ""
 	}
 	if reGroupDelete.MatchString(t) {
-		return nil // 删分组交给模型
+		return nil, "", "" // 删分组交给模型
 	}
 	var raw string
 	if m := reDirectDelete2.FindStringSubmatch(t); m != nil {
@@ -110,30 +126,103 @@ func DirectWrite(d *PanelData, text string) map[string]any {
 	} else if m := reDirectDelete.FindStringSubmatch(t); m != nil {
 		raw = m[1]
 	} else {
-		return nil
+		return nil, "", ""
 	}
 	var changes []any
 	for _, n := range reNameSplit.Split(raw, -1) {
 		it, ok := findItemByName(d, cleanName(n))
 		if !ok {
-			return nil
+			return nil, "", ""
 		}
 		changes = append(changes, map[string]any{"op": "delete", "item_id": float64(it.ID)})
 	}
 	if len(changes) == 0 || len(changes) > LimitMaxDeletes {
-		return nil
+		return nil, "", ""
 	}
-	return map[string]any{"summary": "删除网站", "changes": changes}
+	return map[string]any{"summary": "删除网站", "changes": changes}, "", ""
+}
+
+// reGenericDel 「删掉一些没用的」「删除不常用的站」：说的是一类站，不是站名
+var reGenericDel = regexp.MustCompile(`一些|几个|没用|不用|不常用|这类|那类|旧的|过期|广告|多余|无效|垃圾|不要的|的$|的站`)
+
+var reNameSplitLoose = regexp.MustCompile(`\s*(?:[、，,；;]|以及|和|及|与)\s*`)
+
+// NotFoundDelete 「删除 X」X 在收藏里对不上任何站、也没有近似的：服务端直接说找不到（不交给模型去猜一个删）。
+// 有近似但不确定的（错一个字、部分匹配）列出来问；ok=false 表示不是简单删除句，交给后面处理。
+func NotFoundDelete(d *PanelData, text string) (string, bool) {
+	t := strings.TrimSpace(reTrailPunct.ReplaceAllString(NormalizeIntentText(text), ""))
+	if t == "" || runeLen(t) > 40 || reBulkWords.MatchString(t) || reGroupDelete.MatchString(t) || strings.Contains(t, "《") {
+		return "", false
+	}
+	var raw string
+	if m := reDirectDelete2.FindStringSubmatch(t); m != nil {
+		raw = m[1]
+	} else if m := reDirectDelete.FindStringSubmatch(t); m != nil {
+		raw = m[1]
+	} else {
+		return "", false
+	}
+	// 宽松再拆一次（「Netflix 和抖音」没空格）：都能对上就不是“找不到”，交给后面（模型）处理
+	allOK := true
+	for _, n := range reNameSplitLoose.Split(raw, -1) {
+		if _, ok := findItemByName(d, cleanName(n)); !ok {
+			allOK = false
+			break
+		}
+	}
+	if allOK {
+		return "", false
+	}
+	var miss, guess []string
+	for _, n := range reNameSplit.Split(raw, -1) {
+		name := cleanName(n)
+		if name == "" || runeLen(name) > 24 || reGenericDel.MatchString(name) || reRefOrdinal.MatchString(name) || reRefSingular.MatchString(name) || reRefPlural.MatchString(name) {
+			return "", false // 指代交给后面
+		}
+		if _, ok := findItemByName(d, name); ok {
+			continue
+		}
+		_, ms, _ := ResolveItem(d, name)
+		if len(ms) == 0 {
+			miss = append(miss, "「"+name+"」")
+			continue
+		}
+		var ns []string
+		for i, m := range ms {
+			if i >= 4 {
+				break
+			}
+			ns = append(ns, "《"+m.Item.Title+"》")
+		}
+		guess = append(guess, "「"+name+"」像是 "+strings.Join(ns, "、"))
+	}
+	if len(miss) == 0 && len(guess) == 0 {
+		return "", false
+	}
+	var parts []string
+	if len(miss) > 0 {
+		parts = append(parts, "收藏里没有 "+strings.Join(miss, "、")+" 这个站")
+	}
+	if len(guess) > 0 {
+		parts = append(parts, "名字对不上："+strings.Join(guess, "；")+"。说清楚是哪一个我再出卡")
+	}
+	return strings.Join(parts, "；") + "。面板没有改动。", true
 }
 
 // RunDirectWrite 生成确认卡并返回给用户的话；ok=false 表示没处理（交给模型）
 func RunDirectWrite(t *ToolCtx, text string) (string, bool) {
-	args := DirectWrite(t.Data, text)
-	if args == nil {
-		return "", false
-	}
-	if t.Guest || !t.Allowed["propose_changes"] {
+	args, note, ask := directWrite(t.Data, text)
+	if (args != nil || ask != "") && (t.Guest || !t.Allowed["propose_changes"]) {
 		return "你是访客，改不了面板里的站。登录面板主人的账号后才能修改。", true
+	}
+	if ask != "" {
+		return ask, true
+	}
+	if args == nil {
+		if t.Guest || !t.Allowed["propose_changes"] {
+			return "", false
+		}
+		return NotFoundDelete(t.Data, text)
 	}
 	res := RunTool(t, "propose_changes", toJSON(args))
 	if ok, _ := res["ok"].(bool); !ok || t.Proposal == nil {
@@ -150,6 +239,9 @@ func RunDirectWrite(t *ToolCtx, text string) (string, bool) {
 	tail := "点确认才会执行。"
 	if hasDelete {
 		tail = "删除的站进回收站，30 天内可恢复；点确认才会执行。"
+	}
+	if note != "" {
+		tail = note + "\n\n" + tail
 	}
 	return "确认卡在下面，可以逐条取消：\n\n" + strings.Join(lines, "\n") + "\n\n" + tail, true
 }

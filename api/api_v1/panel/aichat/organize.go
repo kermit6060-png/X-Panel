@@ -16,6 +16,7 @@ import (
 const (
 	OrganizeMaxMoves   = 12
 	OrganizeMaxDeletes = 8
+	OrganizeMaxIcons   = 20
 )
 
 var (
@@ -25,13 +26,25 @@ var (
 
 // IsOrganizeIntent 只认“整理一下收藏/面板”这类整体请求；“把 X 整理到 Y”这种具体指令交给模型
 func IsOrganizeIntent(text string) bool {
-	t := strings.TrimSpace(text)
+	t := NormalizeIntentText(text)
+	// 「太乱了」这类模糊抱怨：在面板里说，意思就是想整理（出确认卡，不直接改）
+	if matched, _ := regexp.MatchString(`^(太乱了|太乱|乱七八糟|太杂了|好乱|乱死了)[。！!]*$`, t); matched {
+		return true
+	}
 	if runeLen(t) > 24 || !reOrganize.MatchString(t) || strings.Contains(t, "http") {
 		return false
 	}
 	rest := reOrganize.ReplaceAllString(t, "")
 	rest = reOrganizeStrip.ReplaceAllString(rest, "")
-	return runeLen(rest) == 0
+	if runeLen(rest) == 0 {
+		return true
+	}
+	// 「科技组，不完整的修好」：任意分组名都算（此前只认人工智能组，换个组名就掉进模型）。
+	// rest 是剥掉填充词后剩的组名；带「把…到/移」的是具体指令，不算整体整理。
+	if strings.Contains(t, "到") || strings.Contains(t, "移") {
+		return false
+	}
+	return strings.Contains(t, "组") && runeLen(rest) <= 8
 }
 
 // 这类分组是用户刻意按“用法”而不是“类别”放的，不把站从里面挪走
@@ -176,6 +189,22 @@ func PlanOrganize(d *PanelData, vecs map[int][]float64) (changes []any, stats ma
 		changes = append(changes, map[string]any{"op": "batch_fill"})
 		stats["noDesc"] = len(h.NoDescription)
 	}
+
+	// 4) 缺图标：逐个补（确认后前端抓 favicon，抓不到用文字图标）。
+	// 受单卡上限约束：先到先得，剩下的下次整理（jin 2026-12-18：缺图标也要归到整理）。
+	iconN := 0
+	for _, it := range h.NoIcon {
+		if removed[it.ID] {
+			continue
+		}
+		if iconN >= OrganizeMaxIcons || len(changes) >= LimitMaxChanges {
+			stats["iconMore"]++
+			continue
+		}
+		changes = append(changes, map[string]any{"op": "fill_icon", "item_id": float64(it.ID)})
+		iconN++
+	}
+	stats["noIcon"] = iconN
 	return changes, stats
 }
 
@@ -191,7 +220,7 @@ func RunOrganize(t *ToolCtx) string {
 	changes, st := PlanOrganize(t.Data, vecs)
 	h := t.Data.ComputeHealth()
 	if len(changes) == 0 {
-		return fmt.Sprintf("看了一遍 %d 个网站导航站：没有重复网址，也没发现明显放错分组的站，描述都齐了，暂时不用整理。", h.NavTotal)
+		return fmt.Sprintf("看了一遍 %d 个网站导航站：没有重复网址，也没发现明显放错分组的站，描述和图标都齐了，暂时不用整理。", h.NavTotal)
 	}
 	res := RunTool(t, "propose_changes", toJSON(J{"summary": "整理收藏", "changes": changes}))
 	if ok, _ := res["ok"].(bool); !ok {
@@ -199,13 +228,15 @@ func RunOrganize(t *ToolCtx) string {
 	}
 	var lines []string
 	if t.Proposal != nil {
-		mv, del, fill := 0, 0, false
+		mv, del, icons, fill := 0, 0, 0, false
 		for _, c := range t.Proposal.Changes {
 			switch c.Op {
 			case "move":
 				mv++
 			case "delete":
 				del++
+			case "fill_icon":
+				icons++
 			case "batch_fill":
 				fill = true
 			}
@@ -226,6 +257,13 @@ func RunOrganize(t *ToolCtx) string {
 		}
 		if fill {
 			lines = append(lines, fmt.Sprintf("- 给 %d 个缺描述的站批量补描述", st["noDesc"]))
+		}
+		if icons > 0 {
+			l := fmt.Sprintf("- 给 %d 个缺图标的站补图标（抓网站图标，抓不到用文字图标）", icons)
+			if st["iconMore"] > 0 {
+				l += fmt.Sprintf("，另有 %d 个下次再整理", st["iconMore"])
+			}
+			lines = append(lines, l)
 		}
 	}
 	return fmt.Sprintf("看了一遍 %d 个网站导航站，整理建议在下面的确认卡里，可以逐条取消，点确认才会执行：\n\n%s", h.NavTotal, strings.Join(lines, "\n"))

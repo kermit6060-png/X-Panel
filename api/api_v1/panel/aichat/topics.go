@@ -85,7 +85,7 @@ var topicAliases = [][2]string{
 
 var (
 	reTopicPunct = regexp.MustCompile(`[？?！!。，,、；;：:"'“”‘’（）()【】\[\]]`)
-	reTopicStop  = regexp.MustCompile(`(?i)(请|帮我|帮忙|给我|麻烦|一下|列出|列一下|列举|罗列|看看|找找|找一下|找|推荐|所有|全部|全都|一共|总共|我的|你的|面板|收藏|这个|里面|里|中|有没有|有哪些|有什么|哪些|什么|好用的|好用|常用的|不错的|靠谱的|的|类|类型|相关|方面|几个|几款|几家|一些|那些|网站|网址|站点|站|工具|平台|应用)`)
+	reTopicStop  = regexp.MustCompile(`(?i)(请|帮我|帮忙|给我|麻烦|一下|列出|列一下|列举|罗列|看看|找找|找一下|找|推荐|所有|全部|全都|一共|总共|我的|你的|面板|收藏|这个|里面|里|中|有没有|有哪些|有什么|哪些|什么|好用的|好用|常用的|不错的|靠谱的|的|类|类型|相关|方面|几个|几款|几家|一些|那些|网站|网址|站点|站|工具|平台|应用|分组|组)`)
 	reTopicApps  = regexp.MustCompile(`(?i)\bapps?\b`)
 	reShortEn    = regexp.MustCompile(`^[a-z]{1,3}$`)
 )
@@ -246,14 +246,14 @@ var (
 	reSiteWords  = regexp.MustCompile(`(网站|站点|收藏)`)
 	reWriteVerbs = regexp.MustCompile(`(删除|删掉|删了|移到|移动|挪到|添加|加到|加入|收藏到|改名|改成|重命名|修改|编辑|置顶)`)
 	reListIntent = regexp.MustCompile(`(列出|列一下|列举|所有|全部|有哪些|有什么|推荐|哪些|找.{0,6}(网站|站))`)
-	reListObj    = regexp.MustCompile(`(网站|站点|站|工具|平台)`)
+	reListObj    = regexp.MustCompile(`(网站|站点|站|工具|平台|分组|组|收藏)`)
 	reWantsAll   = regexp.MustCompile(`(列出|列一下|列举|所有|全部)`)
 	reNewsStop   = regexp.MustCompile(`(?i)(今天|今日|昨天|最近|最新|这几天|有什么|有哪些|有没有|帮我|给我|看看|查一下|查查|搜一下|说说|讲讲|一下|的|吗|呢|？|\?|。|！|!|新闻|快讯|要闻|头条|消息|最新消息|发生了什么|news)`)
 )
 
 // DetectIntent 意图：列举类 / 新闻类。命中时服务端先把数据查好，省掉模型一轮“决定调工具”的时间。
 func DetectIntent(text string) *Intent {
-	t := strings.TrimSpace(text)
+	t := ToSimplified(strings.TrimSpace(text)) // 不走全归一化：会把 AI 小写，类别词要保原样
 	if runeLen(t) > 60 {
 		return nil
 	}

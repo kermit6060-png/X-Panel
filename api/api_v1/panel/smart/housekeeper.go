@@ -167,7 +167,7 @@ func RunSlice(ctx context.Context, db *gorm.DB, userID int, cfg aichat.AIConfig,
 	return &SliceResult{Checked: len(batch), Dead: dead, Described: described, RoundDone: roundDone}, nil
 }
 
-// RunHousekeeper 定时入口：所有主人轮一遍，多用户时平分预算；顺带清理 30 天前的回收站记录。
+// RunHousekeeper 定时入口：所有主人轮一遍，多用户时平分预算；顺带清理 30 天前的回收站记录和 30 天没动过的对话。
 func RunHousekeeper(ctx context.Context, db *gorm.DB, cfgFor func(userID int) aichat.AIConfig) {
 	owners := aichat.OwnerIDs(db)
 	if len(owners) > 0 {
@@ -186,6 +186,9 @@ func RunHousekeeper(ctx context.Context, db *gorm.DB, cfgFor func(userID int) ai
 		}
 	}
 	aichat.PurgeTrash(db)
+	if n := aichat.PurgeSessions(db); n > 0 {
+		log.Printf("[housekeeper] purged %d chat sessions older than 30 days", n)
+	}
 }
 
 // StartScheduler 每 interval 跑一次管家（首次在启动 2 分钟后）。db 为 nil 时跳过。

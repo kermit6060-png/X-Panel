@@ -76,7 +76,7 @@ type Snapshot struct {
 
 // Change 一条改动。Title/URL/Description 用指针：edit 里 description="" 表示“清空”，和“不改”不同。
 type Change struct {
-	Op          string    `json:"op"` // add | delete | move | edit | create_group | batch_fill
+	Op          string    `json:"op"` // add | delete | move | edit | create_group | batch_fill | fill_icon
 	ItemID      int       `json:"itemId,omitempty"`
 	URL         *string   `json:"url,omitempty"`
 	Title       *string   `json:"title,omitempty"`

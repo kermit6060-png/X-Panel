@@ -366,3 +366,53 @@ func nameVariants(nn string) []string {
 	}
 	return out
 }
+
+// ResolveGroupForWrite 服务端直出确认卡时的目标分组（v3.4.1）：
+//   - 原名 / 繁简 / 同义词 / 拼音 / 首字母（≥80）：直接用
+//   - 部分匹配、错一个字（60~72）：唯一且比第二名高 ≥5 分才用，并在回答里写明“按「某某」理解”
+//   - 两个以上分组分数接近：不出卡，把候选列给用户选（绝不替用户挑）
+//
+// 返回 id=0 且 ask="" 表示一个都对不上（交给模型：可能要新建分组）。
+func ResolveGroupForWrite(d *PanelData, name string) (id int, note string, ask string) {
+	name = strings.TrimSpace(name)
+	if d == nil || name == "" {
+		return 0, "", ""
+	}
+	exact := 0
+	for _, g := range d.Groups {
+		if g.Title == name || strings.EqualFold(strings.TrimSpace(g.Title), name) {
+			if exact != 0 {
+				return 0, "", "有多个分组叫「" + name + "」，请在分组设置里改个名再试，或者说清楚放到哪个分组。"
+			}
+			exact = g.ID
+		}
+	}
+	if exact != 0 {
+		return exact, "", ""
+	}
+	_, cands, _ := ResolveGroup(d, name)
+	if len(cands) == 0 {
+		return 0, "", ""
+	}
+	top := cands[0]
+	close := []GroupMatch{top}
+	for _, c := range cands[1:] {
+		if top.Score-c.Score < 5 {
+			close = append(close, c)
+		}
+	}
+	if len(close) > 1 {
+		var ns []string
+		for i, c := range close {
+			if i >= 4 {
+				break
+			}
+			ns = append(ns, "「"+c.Title+"」")
+		}
+		return 0, "", "没有叫「" + name + "」的分组，能对上的有 " + strings.Join(ns, "、") + "，你说的是哪一个？面板没有改动。"
+	}
+	if top.Score >= 80 {
+		return top.ID, "", ""
+	}
+	return top.ID, "（没有叫「" + name + "」的分组，按最接近的「" + top.Title + "」出卡；不对就点取消。）", ""
+}
