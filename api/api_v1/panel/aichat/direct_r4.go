@@ -1,0 +1,201 @@
+package aichat
+
+// QA r4：几类简单指令由服务端直接处理，不交给模型。
+//
+//   - D-9a「删除今日头条」：模型回了“我现在没法弹出确认卡，你回一句‘确认删除’我就执行”，没有出卡。
+//     写操作只能走确认卡，文字“确认删除”永远不会执行任何改动。现在「删除/删掉/移除 X」「把 X 移到 Y」
+//     在站名、分组名都能唯一对上时，服务端直接生成确认卡（0 次模型调用）；对不上的仍交给模型。
+//     模型回答里如果出现“回一句确认 / 没法弹出确认卡”这类话又没有出卡，按“幻觉确认卡”同样处理：
+//     只给 propose_changes 再要一次，仍没有就删掉那句并明确告诉用户没有卡、面板没改。
+//   - D3「我的面板有几个站」：模型把不存在的「网页」分组也算进来（说 2 个分组却列了 3 个）。
+//     纯计数问题服务端按统一口径直出。
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+var (
+	reDirectDelete  = regexp.MustCompile(`^(?:请|麻烦)?(?:帮我|给我)?(?:把)?(?:删除|删掉|删了|移除|去掉)(?:一下)?\s*(.+?)$`)
+	reDirectDelete2 = regexp.MustCompile(`^(?:请|麻烦)?(?:帮我|给我)?把\s*(.+?)\s*(?:删除|删掉|删了|移除|去掉)(?:吧|掉)?$`)
+	reDirectMove    = regexp.MustCompile(`^(?:请|麻烦)?(?:帮我|给我)?(?:把)?\s*(.+?)\s*(?:移到|移动到|挪到|放到|转到|移去)\s*(.+?)$`)
+	reNameSplit     = regexp.MustCompile(`\s*[、，,；;]\s*|\s+和\s+|\s+以及\s+`)
+	reTrailPunct    = regexp.MustCompile(`[。！!？?\s]+$`)
+	reNameQuotes    = regexp.MustCompile(`^[《「“"'『【]+|[》」”"'』】]+$`)
+	reTailWords     = regexp.MustCompile(`(?:这个站|这些站|这个网站|这些网站|这几个站|网站|站点|吧|掉|一下)+$`)
+	reGroupTail     = regexp.MustCompile(`(?:分组|组)?(?:里|里面|中|去|下)?(?:吧)?$`)
+	// 批量/条件类删除交给模型（重复、死链、没描述、全部…）
+	reBulkWords   = regexp.MustCompile(`重复|死链|打不开|失效|全部|所有|没有描述|没描述|没图标|整个`)
+	reGroupDelete = regexp.MustCompile(`分组$|这个分组|这个组$`)
+
+	reCountOnly = regexp.MustCompile(`^(?:我的|这个|你的)?(?:面板|收藏|导航|首页)?(?:里|上|中)?(?:现在|目前)?(?:一共|总共|共)?(?:有)?(?:几|多少)个?(?:网站|站点|站|分组|组)(?:和(?:几|多少)个?(?:网站|站点|站|分组|组))?(?:呀|啊|呢|吗)?$`)
+
+	reTextConfirm = regexp.MustCompile(`(回|回复|回一句|说一声|说一句|打|输入|发)[^。！\n]{0,8}[「“"']?确认(删除|执行|移动|修改|添加)?|(没法|无法|不能)[^。！\n]{0,6}(弹出|生成|出)[^。！\n]{0,4}确认卡`)
+)
+
+func cleanName(s string) string {
+	s = strings.TrimSpace(s)
+	s = reTrailPunct.ReplaceAllString(s, "")
+	s = reTailWords.ReplaceAllString(s, "")
+	s = reNameQuotes.ReplaceAllString(strings.TrimSpace(s), "")
+	return strings.TrimSpace(s)
+}
+
+// findItemByName 按站名精确匹配（忽略大小写和首尾空白）；网站导航优先，唯一才算
+func findItemByName(d *PanelData, name string) (Item, bool) {
+	if name == "" {
+		return Item{}, false
+	}
+	var nav, all []Item
+	for _, it := range d.Items {
+		if strings.EqualFold(strings.TrimSpace(it.Title), name) {
+			all = append(all, it)
+			if !d.WebpageGroupIDs[it.GID] {
+				nav = append(nav, it)
+			}
+		}
+	}
+	if len(nav) == 1 {
+		return nav[0], true
+	}
+	if len(nav) == 0 && len(all) == 1 {
+		return all[0], true
+	}
+	return Item{}, false
+}
+
+// DirectWrite 简单的删除/移动指令：站名、分组名都能唯一对上时，返回要交给 propose_changes 的参数；否则 nil（交给模型）
+func DirectWrite(d *PanelData, text string) map[string]any {
+	t := strings.TrimSpace(reTrailPunct.ReplaceAllString(strings.TrimSpace(text), ""))
+	if t == "" || runeLen(t) > 80 || strings.ContainsAny(t, "\n") || reBulkWords.MatchString(t) {
+		return nil
+	}
+	if m := reDirectMove.FindStringSubmatch(t); m != nil {
+		names := reNameSplit.Split(m[1], -1)
+		gname := cleanName(reGroupTail.ReplaceAllString(strings.TrimSpace(m[2]), ""))
+		gid, _ := groupByName(d, gname)
+		if gid == 0 {
+			return nil
+		}
+		var changes []any
+		for _, n := range names {
+			it, ok := findItemByName(d, cleanName(n))
+			if !ok {
+				return nil
+			}
+			changes = append(changes, map[string]any{"op": "move", "item_id": float64(it.ID), "group_id": float64(gid), "group_name": d.GroupNames[gid]})
+		}
+		if len(changes) == 0 {
+			return nil
+		}
+		return map[string]any{"summary": "移动到「" + d.GroupNames[gid] + "」", "changes": changes}
+	}
+	if reGroupDelete.MatchString(t) {
+		return nil // 删分组交给模型
+	}
+	var raw string
+	if m := reDirectDelete2.FindStringSubmatch(t); m != nil {
+		raw = m[1]
+	} else if m := reDirectDelete.FindStringSubmatch(t); m != nil {
+		raw = m[1]
+	} else {
+		return nil
+	}
+	var changes []any
+	for _, n := range reNameSplit.Split(raw, -1) {
+		it, ok := findItemByName(d, cleanName(n))
+		if !ok {
+			return nil
+		}
+		changes = append(changes, map[string]any{"op": "delete", "item_id": float64(it.ID)})
+	}
+	if len(changes) == 0 || len(changes) > LimitMaxDeletes {
+		return nil
+	}
+	return map[string]any{"summary": "删除网站", "changes": changes}
+}
+
+// RunDirectWrite 生成确认卡并返回给用户的话；ok=false 表示没处理（交给模型）
+func RunDirectWrite(t *ToolCtx, text string) (string, bool) {
+	args := DirectWrite(t.Data, text)
+	if args == nil {
+		return "", false
+	}
+	if t.Guest || !t.Allowed["propose_changes"] {
+		return "你是访客，改不了面板里的站。登录面板主人的账号后才能修改。", true
+	}
+	res := RunTool(t, "propose_changes", toJSON(args))
+	if ok, _ := res["ok"].(bool); !ok || t.Proposal == nil {
+		return "这次没能生成确认卡：" + strings.TrimPrefix(str(res["error"]), "没有可执行的修改：") + "。面板没有任何改动。", true
+	}
+	var lines []string
+	hasDelete := false
+	for _, c := range t.Proposal.Changes {
+		lines = append(lines, "- "+DescribeChange(c))
+		if c.Op == "delete" {
+			hasDelete = true
+		}
+	}
+	tail := "点确认才会执行。"
+	if hasDelete {
+		tail = "删除的站进回收站，30 天内可恢复；点确认才会执行。"
+	}
+	return "确认卡在下面，可以逐条取消：\n\n" + strings.Join(lines, "\n") + "\n\n" + tail, true
+}
+
+// IsCountOnly 纯计数问题（“我的面板有几个站”）
+func IsCountOnly(text string) bool {
+	t := strings.TrimSpace(reTrailPunct.ReplaceAllString(strings.TrimSpace(text), ""))
+	t = strings.ReplaceAll(t, " ", "")
+	return t != "" && reCountOnly.MatchString(t)
+}
+
+// RenderCount 统一口径的计数回答：只列真实存在的分组
+func RenderCount(d *PanelData, guest bool) string {
+	ns := d.NavStats()
+	var parts []string
+	for _, g := range d.Groups {
+		if g.GroupType == "webpage" {
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s %d", g.Title, d.CountInGroup(g.ID)))
+	}
+	scope := "面板现在"
+	if guest {
+		scope = "公开分组里"
+	}
+	out := fmt.Sprintf("%s共 %d 个网站、%d 个分组", scope, ns.Sites, ns.Groups)
+	if len(parts) > 0 {
+		out += "：" + strings.Join(parts, "、")
+	}
+	out += "。"
+	if ns.Bookmarks > 0 && !guest {
+		out += fmt.Sprintf("另有 %d 个网页收藏（%d 个收藏分组），不算在网站里。", ns.Bookmarks, ns.BookmarkGroups)
+	}
+	return out
+}
+
+// AsksTextConfirm 回答里让用户“回一句确认”或说“没法弹出确认卡”
+func AsksTextConfirm(reply string) bool {
+	return reTextConfirm.MatchString(reply)
+}
+
+// StripTextConfirm 去掉让用户文字确认的句子
+func StripTextConfirm(reply string) string {
+	var b strings.Builder
+	for _, line := range strings.Split(reply, "\n") {
+		kept := ""
+		for _, sn := range reSentence.FindAllString(line, -1) {
+			if !reTextConfirm.MatchString(sn) {
+				kept += sn
+			}
+		}
+		if strings.TrimSpace(kept) == "" && strings.TrimSpace(line) != "" {
+			continue
+		}
+		b.WriteString(kept)
+		b.WriteString("\n")
+	}
+	return strings.TrimSpace(b.String())
+}

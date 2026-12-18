@@ -211,6 +211,11 @@ func CreateDatabase(driver string, db *gorm.DB) error {
 		return err
 	}
 
+	// v3.3 面板 AI + smart（会话、确认卡、偏好、trace、点击统计、链接健康、待整理、回收站、限流）
+	if err := db.AutoMigrate(models.AIV3Models()...); err != nil {
+		return err
+	}
+
 	if driver == MYSQL {
 		ensureMySQLTablesUTF8MB4(db, []string{
 			"user",

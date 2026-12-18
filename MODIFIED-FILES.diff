@@ -1,0 +1,33 @@
+--- x-panel-dev/initialize/database/connect.go	2026-12-16 13:36:18.000000000 +0000
++++ x-panel-dev/initialize/database/connect.go	2026-12-17 09:55:07.384918927 +0000
+@@ -211,6 +211,11 @@
+ 		return err
+ 	}
+ 
++	// v3.3 面板 AI + smart（会话、确认卡、偏好、trace、点击统计、链接健康、待整理、回收站、限流）
++	if err := db.AutoMigrate(models.AIV3Models()...); err != nil {
++		return err
++	}
++
+ 	if driver == MYSQL {
+ 		ensureMySQLTablesUTF8MB4(db, []string{
+ 			"user",
+--- x-panel-dev/router/panel/A_ENTER.go	2026-12-16 08:47:43.000000000 +0000
++++ x-panel-dev/router/panel/A_ENTER.go	2026-12-17 09:55:07.382455725 +0000
+@@ -8,4 +8,5 @@
+ 	InitUsersRouter(routerGroup)
+ 	InitItemIconGroup(routerGroup)
+ 	InitApiKeys(routerGroup)
++	InitAIV3(routerGroup)
+ }
+--- x-panel-dev/router/panel/itemIcon.go	2026-12-17 04:09:14.000000000 +0000
++++ x-panel-dev/router/panel/itemIcon.go	2026-12-17 09:55:07.380276894 +0000
+@@ -55,7 +55,6 @@
+ 	{
+ 		rPublic.POST("/panel/itemIcon/getListByGroupId", itemIcon.GetListByGroupId)
+ 		rPublic.POST("/panel/itemIcon/getListWithGroups", itemIcon.GetListWithGroups)
+-		rPublic.POST("/panel/ai/chat", itemIcon.AIChat)
+-		rPublic.GET("/panel/ai/brief", itemIcon.AIChatBrief)
++		// 面板 AI / smart 路由见 aiV3.go（InitAIV3）
+ 	}
+ }

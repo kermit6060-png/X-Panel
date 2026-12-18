@@ -5,6 +5,28 @@ export const HOME_ACCOUNT_CACHE_KEYS = [
   'sp_home_active_link_slot_v1',
 ] as const
 
+/** AI 助手对话缓存（会话 id、消息、确认卡、归属标记）：任何登录态变化都要清掉，避免下一个人看到上一个人的对话 */
+export const AI_CHAT_CACHE_KEYS = [
+  'xpanel-ai-session',
+  'xpanel-ai-chat-v2',
+  'xpanel-ai-owner',
+] as const
+
+/** 清空 AI 助手对话的本地缓存（localStorage + sessionStorage） */
+export function clearAiChatLocalCache() {
+  if (typeof window === 'undefined')
+    return
+  for (const key of AI_CHAT_CACHE_KEYS) {
+    try {
+      window.localStorage.removeItem(key)
+      window.sessionStorage.removeItem(key)
+    }
+    catch {
+      // ignore storage errors
+    }
+  }
+}
+
 const PENDING_SESSION_TOAST_KEY = 'sp_pending_session_toast_v1'
 
 export interface PendingSessionToast {
@@ -24,6 +46,7 @@ export function clearHomeAccountLocalCache() {
       // ignore storage errors
     }
   }
+  clearAiChatLocalCache()
 }
 
 /** 在 window.location.reload() 前保存一次性轻提示，供首页重载挂载后展示 */

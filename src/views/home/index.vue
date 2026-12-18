@@ -29,6 +29,8 @@ interface ItemGroup extends Panel.ItemIconGroup {
 
 const AppStarter = defineAsyncComponent(() => import('./components/AppStarter/index.vue'))
 const AiChat = defineAsyncComponent(() => import('@/components/AiChat/index.vue'))
+const CommandPalette = defineAsyncComponent(() => import('@/components/smart/CommandPalette.vue'))
+const TidyInbox = defineAsyncComponent(() => import('@/components/smart/TidyInbox.vue'))
 const EditItem = defineAsyncComponent(() => import('./components/EditItem/index.vue'))
 
 const ms = useMessage()
@@ -1666,10 +1668,10 @@ async function getList(): Promise<boolean> {
     if (seq !== loadSeq || reqType !== currentGroupType.value)
       return false
     if (res.code === 0 && res.data?.list) {
-      items.value = res.data.list.map(g => ({
+      items.value = dedupeGroupItemsById(res.data.list.map(g => ({
         ...g,
         items: Array.isArray(g.items) ? g.items : [],
-      }))
+      })))
       maxLinkCountByType.value[reqType] = computeGroupsMaxLinkCount(items.value)
       linkCountProbedByType.value[reqType] = true
       reconcileActiveLinkSlot()
@@ -1736,7 +1738,8 @@ async function handleMoveItemToGroup(item: Panel.ItemInfo, targetGroupId: number
       targetGroup.items.push(movedItem)
     }
 
-    const ok = await persistGroupsSortBatch([targetGroup, sourceGroup])
+    const allowed = new Set<number>([...prevSourceItems, ...prevTargetItems].map(it => Number(it.id)).filter(Boolean))
+    const ok = await persistGroupsSortBatch([targetGroup, sourceGroup], allowed)
     if (!ok) {
       sourceGroup.items = prevSourceItems
       targetGroup.items = prevTargetItems
@@ -2008,6 +2011,81 @@ function upsertItemLocal(saved: Panel.ItemInfo) {
     sortWebpageItemsInGroup(group)
 }
 
+/** 同一个站只渲染一次：按 id 去重（跨分组也算，一个站只属于一个分组），避免 key 重复导致图标叠出两份 */
+function dedupeGroupItemsById(groups: ItemGroup[]): ItemGroup[] {
+  const seen = new Set<number>()
+  for (const g of groups) {
+    if (!Array.isArray(g.items))
+      continue
+    const before = g.items.length
+    const next = g.items.filter((it) => {
+      const id = Number(it?.id)
+      if (!id)
+        return true
+      if (seen.has(id))
+        return false
+      seen.add(id)
+      return true
+    })
+    if (next.length !== before)
+      g.items = next
+  }
+  return groups
+}
+
+/** AI 确认卡等外部写入后的就地更新：先在本地删除/移动，计数立即变化，随后 getList 再整表校准 */
+function applyLiveItemOps(ops: Array<{ op?: string, itemId?: number, groupId?: number, item?: Record<string, any> }>): boolean {
+  let touched = false
+  for (const op of ops) {
+    const id = Number(op?.itemId)
+    if (!id)
+      continue
+    // 添加 / 从回收站恢复：带了站的数据就直接放进目标分组（已在就不重复放），整表刷新回来后以服务端为准（QA r5）
+    if ((op.op === 'add' || op.op === 'restore') && op.item && op.groupId) {
+      const target = items.value.find(g => Number(g.id) === Number(op.groupId))
+      const exists = items.value.some(g => (g.items || []).some(it => Number(it.id) === id))
+      if (target && !exists) {
+        if (!target.items)
+          target.items = []
+        target.items.push({ ...op.item, id, itemIconGroupId: Number(op.groupId) } as Panel.ItemInfo)
+        touched = true
+      }
+      continue
+    }
+    if (op.op === 'delete') {
+      for (const g of items.value) {
+        const idx = (g.items || []).findIndex(it => Number(it.id) === id)
+        if (idx >= 0) {
+          g.items!.splice(idx, 1)
+          touched = true
+        }
+      }
+    }
+    else if (op.op === 'move' && op.groupId) {
+      const target = items.value.find(g => Number(g.id) === Number(op.groupId))
+      let moved: Panel.ItemInfo | undefined
+      for (const g of items.value) {
+        const idx = (g.items || []).findIndex(it => Number(it.id) === id)
+        if (idx >= 0) {
+          moved = g.items!.splice(idx, 1)[0]
+          touched = true
+        }
+      }
+      if (moved && target) {
+        moved.itemIconGroupId = Number(op.groupId)
+        if (!target.items)
+          target.items = []
+        target.items.push(moved)
+      }
+    }
+  }
+  if (touched) {
+    dedupeGroupItemsById(items.value)
+    syncCurrentTypeMaxLinkCount()
+  }
+  return touched
+}
+
 function removeItemLocal(itemId: number, groupId: number) {
   const group = items.value.find(g => (g.id as number) === groupId)
   if (!group?.items)
@@ -2120,7 +2198,12 @@ function restoreDragSnapshot() {
   refreshFilteredView()
 }
 
-async function persistGroupsSortBatch(groups: ItemGroup[]): Promise<boolean> {
+/**
+ * 保存排序会把列表里每个站的分组改成该组（saveSortBatch 带 itemIconGroupId）。
+ * allowedIds：只允许这些站出现在提交里（拖拽前就在这两个组里的站 + 被拖的站）。本地列表如果混进了
+ * 别处的站（例如 AI 实时更新、整表刷新和拖拽交错），不会被顺带改到这个组（QA r4 D-5a 防护）。
+ */
+async function persistGroupsSortBatch(groups: ItemGroup[], allowedIds?: Set<number>): Promise<boolean> {
   const payload: Panel.ItemIconSortRequest[] = []
   const effectiveGroups: ItemGroup[] = []
   for (const group of groups) {
@@ -2128,7 +2211,7 @@ async function persistGroupsSortBatch(groups: ItemGroup[]): Promise<boolean> {
       continue
     const list = group.items || []
     const sortItems: Common.SortItemRequest[] = list
-      .filter(el => Boolean(el.id))
+      .filter(el => Boolean(el.id) && (!allowedIds || allowedIds.has(Number(el.id))))
       .map((el, i) => ({
         id: el.id as number,
         sort: i + 1,
@@ -2195,11 +2278,28 @@ async function handleDragEnd(evt: any) {
     return
   }
 
+  // AI 确认卡等外部改动正在刷新列表：本地列表可能是旧的，这次拖拽不保存，按服务端数据重新加载
+  if (liveRefreshing > 0) {
+    restoreDragSnapshot()
+    dragSnapshot = null
+    getList()
+    return
+  }
+  // 只允许拖拽前就在这两个组里的站进入提交
+  const allowed = new Set<number>()
+  for (const snap of dragSnapshot || []) {
+    if (Number(snap.id) === toGroupId || Number(snap.id) === fromGroupId) {
+      for (const it of snap.items)
+        if (it.id)
+          allowed.add(Number(it.id))
+    }
+  }
+
   isSavingSort.value = true
   try {
     // 单事务原子提交同组重排或跨组移动，杜绝两步请求导致的半提交数据撕裂
     const targetGroups = fromGroup ? [toGroup, fromGroup] : [toGroup]
-    const ok = await persistGroupsSortBatch(targetGroups)
+    const ok = await persistGroupsSortBatch(targetGroups, dragSnapshot ? allowed : undefined)
     if (!ok) {
       restoreDragSnapshot()
       return
@@ -3699,8 +3799,41 @@ watch(() => panelState.panelConfig.logoText, (next) => {
   setTitle((next || '').trim() || 'X-Panel')
 }, { immediate: true })
 
-function handleItemsChanged() {
-  getList()
+let liveRefreshing = 0
+function handleItemsChanged(e?: Event) {
+  const ops = (e as CustomEvent | undefined)?.detail?.ops
+  if (Array.isArray(ops) && ops.length && applyLiveItemOps(ops)) {
+    refreshFilteredView()
+    nextTick(() => recalcCatalogDots())
+  }
+  liveRefreshing++
+  getList().finally(() => {
+    liveRefreshing = Math.max(0, liveRefreshing - 1)
+    refreshFilteredView()
+    nextTick(() => recalcCatalogDots())
+  })
+}
+
+/**
+ * 搜索框回车：本地过滤有结果时打开第一个本地匹配并返回 true；
+ * 没有本地匹配（或未开启本地过滤）返回 false，由搜索框交给外部搜索引擎。
+ */
+function openFirstLocalMatch(keyword: string): boolean {
+  const kw = (keyword || '').trim()
+  if (!kw || !panelState.panelConfig.searchBoxSearchIcon)
+    return false
+  if (currentSearchKeyword.value.trim() !== kw)
+    itemFrontEndSearch(kw)
+  for (const g of filterItems.value) {
+    for (const it of g.items || []) {
+      const url = resolveItemActiveUrl(it)
+      if (url) {
+        openPage(it.openMethod, url, it.title)
+        return true
+      }
+    }
+  }
+  return false
 }
 
 onMounted(() => {
@@ -3916,7 +4049,7 @@ onUnmounted(() => {
                   {{ $t('common.websiteNav') }}
                 </button>
                 <button
-                  ref="webpageTabRef"
+                  v-if="isLoggedIn" ref="webpageTabRef"
                   type="button"
                   role="tab"
                   :tabindex="currentGroupType === 'webpage' ? 0 : -1"
@@ -3933,7 +4066,7 @@ onUnmounted(() => {
 
             <!-- 中（仅桌面端）：居中搜索栏 -->
             <div v-if="!isMobile && panelState.panelConfig.searchBoxShow" class="sp-topbar-center">
-              <SearchBox :clean-mode="isCleanMode" @item-search="itemFrontEndSearch" />
+              <SearchBox :clean-mode="isCleanMode" :local-enter="openFirstLocalMatch" @item-search="itemFrontEndSearch" />
             </div>
 
             <!-- 右：移动端搜索图标 + 桌面端（主题/网络切换/设置/^）或移动端（< ^ 展开胶囊） -->
@@ -4243,6 +4376,7 @@ onUnmounted(() => {
                   ref="mobileSearchBoxRef"
                   :clean-mode="isCleanMode"
                   :collapsible="true"
+                  :local-enter="openFirstLocalMatch"
                   @item-search="itemFrontEndSearch"
                   @collapse="closeMobileSearch"
                 />
@@ -5101,6 +5235,8 @@ onUnmounted(() => {
     <!-- 系统应用设置中心（桌面端 & 移动端通用，按需异步加载） -->
     <AppStarter v-if="appStarterMounted" v-model:visible="settingModalShow" />
     <AiChat />
+    <CommandPalette />
+    <TidyInbox />
 
     <!-- 回到顶部 -->
     <NBackTop

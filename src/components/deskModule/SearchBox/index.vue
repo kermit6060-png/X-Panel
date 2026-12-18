@@ -14,9 +14,12 @@ import SvgSrcGoogle from '@/assets/search_engine_svg/google.svg'
 const props = withDefaults(defineProps<{
   cleanMode?: boolean
   collapsible?: boolean
+  /** 回车时先交给页面处理本地结果：返回 true 表示已打开本地匹配，不再走外部搜索引擎 */
+  localEnter?: (keyword: string) => boolean
 }>(), {
   cleanMode: true,
   collapsible: false,
+  localEnter: undefined,
 })
 
 const emits = defineEmits<{
@@ -110,6 +113,23 @@ function handleSearchClick(e?: KeyboardEvent | MouseEvent) {
     window.open(fullUrl, '_blank', 'noopener,noreferrer')
   else
     window.location.href = fullUrl
+}
+
+/**
+ * 回车：本地有匹配就打开第一个本地结果（保留关键词和过滤）；没有本地匹配才用外部搜索引擎。
+ * Ctrl/⌘/Shift+回车、点放大镜按钮 = 明确要外部搜索。
+ */
+function handleEnterKey(e: KeyboardEvent) {
+  if (isImeComposing(e))
+    return
+  const q = searchTerm.value.trim()
+  if (!q)
+    return
+  if (!(e.ctrlKey || e.metaKey || e.shiftKey) && props.localEnter?.(q)) {
+    e.preventDefault()
+    return
+  }
+  handleSearchClick(e)
 }
 
 function handleItemSearch() {
@@ -266,7 +286,7 @@ onBeforeUnmount(() => {
         @focus="isFocused = true"
         @blur="isFocused = false"
         @input="handleItemSearch"
-        @keydown.enter="handleSearchClick"
+        @keydown.enter="handleEnterKey"
       >
 
       <button
