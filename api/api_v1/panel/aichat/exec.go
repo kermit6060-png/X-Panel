@@ -47,6 +47,7 @@ type ExecItem struct {
 // ErrForeignChange 卡片之外的站被改动：整批回滚
 var ErrForeignChange = errors.New("执行时检测到卡片之外的站被改动，已整批回滚，面板没有任何变化")
 
+func iconJSONFor(u string) string { h:=u; if i:=strings.Index(h,"://"); i>=0 { h=h[i+3:] }; if i:=strings.Index(h,"/"); i>=0 { h=h[:i] }; if h=="" { return defaultIconJSON }; return "{\"itemType\":2,\"src\":\"https://www.google.com/s2/favicons?domain="+h+"&sz=128\",\"text\":\"\",\"backgroundColor\":\"#00000000\",\"scale\":0}" }
 const defaultIconJSON = `{"itemType":2,"src":"","text":"","backgroundColor":"#00000000","scale":0}`
 
 type itemState struct {
@@ -101,7 +102,7 @@ func ExecuteChanges(db *gorm.DB, userID int, changes []PublicChange) ([]ExecItem
 					break
 				}
 				it := models.ItemIcon{Title: deref(c.Title), Url: deref(c.URL), Description: deref(c.Description),
-					ItemIconGroupId: gid, UserId: uint(userID), IconJson: defaultIconJSON, Sort: nextSort(tx, userID, gid)}
+					ItemIconGroupId: gid, UserId: uint(userID), IconJson: iconJSONFor(deref(c.URL)), Sort: nextSort(tx, userID, gid)}
 				if err := tx.Create(&it).Error; err != nil {
 					return err
 				}
