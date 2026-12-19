@@ -73,6 +73,8 @@ const asyncComponentMap: Record<string, Component> = {
   ImportExport: createAsyncApp(() => import('@/components/apps/ImportExport/index.vue')),
   Users: createAsyncApp(() => import('@/components/apps/Users/index.vue')),
   About: createAsyncApp(() => import('@/components/apps/About/index.vue')),
+  // v3.5 #35：系统设置里的回收站入口
+  Trash: createAsyncApp(() => import('@/components/apps/Trash/index.vue')),
 }
 
 const currentComponent = computed(() => {

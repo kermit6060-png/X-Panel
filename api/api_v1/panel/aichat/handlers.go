@@ -4,6 +4,7 @@ package aichat
 // 这里不 import apiReturn/global，是为了让本包能脱离全局状态单测。
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -93,7 +94,11 @@ func (h *Handlers) Chat(c *gin.Context) {
 	ctx := c.Request.Context()
 
 	if !strings.Contains(c.GetHeader("Accept"), "text/event-stream") {
-		res, err := svc.Turn(ctx, in, nil)
+		// v3.6：非流式入口也走同一个看门狗
+		res, err := svc.TurnWithWatchdog(ctx, in, nil)
+		if res == nil && err == nil {
+			return // 客户端已断开
+		}
 		if err != nil {
 			Fail(c, FriendlyErr(err))
 			return
@@ -134,7 +139,8 @@ func (h *Handlers) Chat(c *gin.Context) {
 			case <-t.C:
 				mu.Lock()
 				if !closed {
-					// 用前端已认识的 progress 事件做心跳，不用 SSE 注释行：手写解析器可能把注释块当成坏数据（QA v2：大量 network error）
+					// v3.5 #3：SSE 注释行保活（反代/CDN 只认字节流），再加一条前端认识的 progress 心跳（前端据此重置空闲计时）
+					fmt.Fprint(w, ": keepalive\n\n")
 					fmt.Fprintf(w, "event: progress\ndata: %s\n\n", toJSON(J{"text": "思考中", "heartbeat": true}))
 					w.Flush()
 				}
@@ -149,12 +155,93 @@ func (h *Handlers) Chat(c *gin.Context) {
 		mu.Unlock()
 	}()
 	send("progress", J{"text": "思考中"})
-	res, err := svc.Turn(ctx, in, send)
+	// v3.5 #2/#3：看门狗。Turn 内部已按 XPANEL_AI_TURN_BUDGET 收尾；万一某个环节没响应 ctx（数据库锁、第三方库），
+	// 到「预算 + WatchdogSlack」也一定发出 done 事件结束这条流，前端不会永远停在“思考中”。
+	// v3.6：看门狗只有一份（TurnWithWatchdog），SSE 和非流式两个入口共用。
+	res, err := svc.TurnWithWatchdog(ctx, in, send)
+	if ctx.Err() != nil && res == nil && err == nil {
+		return
+	}
 	if err != nil {
 		send("error", J{"message": FriendlyErr(err)})
 		return
 	}
 	send("done", res)
+}
+
+// TurnWithWatchdog 一轮对话 + 入口看门狗（v3.5 设计，v3.6 抽成一个函数给 SSE / 非流式共用）：
+// 硬上限（HardLimit）+ WatchdogSlack 到了 Turn 还没返回，直接给用户兜底回答（WatchdogReply，带会话 id），
+// 并取消后台那一轮；之后那一轮再推的事件一律丢弃，不会写到已经结束的流里。
+func (s *Service) TurnWithWatchdog(ctx context.Context, in TurnInput, emit func(event string, data any)) (*TurnResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if emit == nil {
+		emit = func(string, any) {}
+	}
+	var mu sync.Mutex
+	sid := in.SessionID
+	gone := false
+	track := func(event string, data any) {
+		mu.Lock()
+		if gone {
+			mu.Unlock()
+			return
+		}
+		if event == "session" {
+			if m, ok := data.(J); ok {
+				if v, ok := m["sessionId"].(string); ok {
+					sid = v
+				}
+			}
+		}
+		mu.Unlock()
+		emit(event, data)
+	}
+	tctx, cancel := context.WithCancel(ctx)
+	type turnOut struct {
+		res *TurnResult
+		err error
+	}
+	ch := make(chan turnOut, 1)
+	go func() {
+		res, err := s.Turn(tctx, in, track)
+		ch <- turnOut{res, err}
+	}()
+	timer := time.NewTimer(s.HardLimit() + WatchdogSlack)
+	defer timer.Stop()
+	select {
+	case o := <-ch:
+		cancel()
+		return o.res, o.err
+	case <-timer.C:
+		mu.Lock()
+		gone = true
+		cur := sid
+		mu.Unlock()
+		cancel()
+		return &TurnResult{SessionID: cur, Reply: WatchdogReply, Sites: []SiteRef{}, Hits: []SiteRef{}}, nil
+	case <-ctx.Done():
+		mu.Lock()
+		gone = true
+		mu.Unlock()
+		cancel()
+		return nil, nil
+	}
+}
+
+// WatchdogSlack 看门狗在整轮预算之外多等的时间
+var WatchdogSlack = 8 * time.Second
+
+// WatchdogReply 看门狗兜底时的回答
+const WatchdogReply = "这次处理太久了（超过了单轮时限），先停在这里。可以说「继续」重试，或换个说法；「健康报告」「检测死链」「查重」「有哪些视频网站」这类说法不需要模型。"
+
+// HardLimit 一轮的硬上限（和 Turn 里的口径一致）
+func (s *Service) HardLimit() time.Duration {
+	if s.TurnBudget > 0 {
+		return s.TurnBudget + TurnGrace
+	}
+	return HardTurnBudget
 }
 
 // 心跳间隔（QA r3 #3）。55 秒这种间隔对反代（nginx proxy_read_timeout 默认 60 秒、部分 CDN 30 秒）和
@@ -273,6 +360,11 @@ func (h *Handlers) Session(c *gin.Context) {
 		return
 	}
 	who := h.Deps.Who(c)
+	// v3.5 #25：先判登录，再查会话（访客/未登录不暴露“会话存不存在”）
+	if who.Guest || who.UserID <= 0 {
+		Fail(c, MsgLoginRequired)
+		return
+	}
 	msgs := SessionMessages(h.Deps.DB(), c.Param("id"), who.UserID, who.Actor())
 	if msgs == nil {
 		Fail(c, "会话不存在")

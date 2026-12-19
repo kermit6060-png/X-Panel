@@ -169,12 +169,12 @@ func TestEmbeddedWebFSServing(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	customDir := t.TempDir()
 	memFS := fstest.MapFS{
-		"index.html":        &fstest.MapFile{Data: []byte(`<!DOCTYPE html><html><head><link rel="stylesheet" href="/custom/index.css"></head><body>OK<script defer src="/custom/index.js"></script></body></html>`)},
-		"assets/app.js":     &fstest.MapFile{Data: []byte(`console.log("ok")`)},
-		"sw.js":                    &fstest.MapFile{Data: []byte(`self.addEventListener("install",()=>{})`)},
-		"extension-bridge.js":      &fstest.MapFile{Data: []byte(`window.__X_PANEL_EXT_BRIDGE__=true;`)},
+		"index.html":            &fstest.MapFile{Data: []byte(`<!DOCTYPE html><html><head><link rel="stylesheet" href="/custom/index.css"></head><body>OK<script defer src="/custom/index.js"></script></body></html>`)},
+		"assets/app.js":         &fstest.MapFile{Data: []byte(`console.log("ok")`)},
+		"sw.js":                 &fstest.MapFile{Data: []byte(`self.addEventListener("install",()=>{})`)},
+		"extension-bridge.js":   &fstest.MapFile{Data: []byte(`window.__X_PANEL_EXT_BRIDGE__=true;`)},
 		"x-panel-extension.zip": &fstest.MapFile{Data: []byte("PK\x03\x04test-zip")},
-		"favicon.svg":              &fstest.MapFile{Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`)},
+		"favicon.svg":           &fstest.MapFile{Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`)},
 	}
 
 	src := webAssetSource{

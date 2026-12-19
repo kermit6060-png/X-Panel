@@ -19,12 +19,12 @@ type Openness struct {
 
 // LoginAppearance 仅向未登录的登录页暴露纯视觉外观参数，严禁包含任何私密配置或用户数据
 type LoginAppearance struct {
-	CleanCanvasMode      bool    `json:"cleanCanvasMode"`
-	BackgroundImageSrc   string  `json:"backgroundImageSrc"`
-	BackgroundBlur       float64 `json:"backgroundBlur"`
-	BackgroundMaskNumber float64 `json:"backgroundMaskNumber"`
-	BackgroundMaskLight  float64 `json:"backgroundMaskLight"`
-	BackgroundMaskDark   float64 `json:"backgroundMaskDark"`
+	CleanCanvasMode       bool    `json:"cleanCanvasMode"`
+	BackgroundImageSrc    string  `json:"backgroundImageSrc"`
+	BackgroundBlur        float64 `json:"backgroundBlur"`
+	BackgroundMaskNumber  float64 `json:"backgroundMaskNumber"`
+	BackgroundMaskLight   float64 `json:"backgroundMaskLight"`
+	BackgroundMaskDark    float64 `json:"backgroundMaskDark"`
 	GlobalRadiusEnabled   bool    `json:"globalRadiusEnabled"`
 	GlobalRadiusPx        int     `json:"globalRadiusPx"`
 	ControlBgOpacity      int     `json:"controlBgOpacity"`

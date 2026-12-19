@@ -76,8 +76,8 @@ func TestModuleConfigAIConfigAdminOnly(t *testing.T) {
 		return resp.Code, w.Body.String()
 	}
 
-	// 普通用户读 aiConfig：拒绝，且响应里不能出现 Key
-	if code, body := call(regular, false, "/get", map[string]interface{}{"name": "aiConfig"}); code != 1005 || strings.Contains(body, "sk-test-secret") {
+	// 普通用户读 aiConfig：v3.6 起按 v3.5 口径只给只读摘要（readonly），响应里不能出现 Key
+	if code, body := call(regular, false, "/get", map[string]interface{}{"name": "aiConfig"}); !(code == 1005 || (code == 0 && strings.Contains(body, "readonly"))) || strings.Contains(body, "sk-test-secret") {
 		t.Fatalf("regular get aiConfig: code=%d body=%s", code, body)
 	}
 	// 普通用户改 aiConfig：拒绝，库里管理员那份不变、自己名下也不落行
@@ -89,8 +89,8 @@ func TestModuleConfigAIConfigAdminOnly(t *testing.T) {
 	if len(rows) != 1 || rows[0].UserId != 1 || !strings.Contains(rows[0].ValueJson, "sk-test-secret") {
 		t.Fatalf("aiConfig rows changed by regular user: %+v", rows)
 	}
-	// 访客（公开模式，公开账号是管理员）读 aiConfig：拒绝，不漏 Key
-	if code, body := call(admin, true, "/get", map[string]interface{}{"name": "aiConfig"}); code != 1005 || strings.Contains(body, "sk-test-secret") {
+	// 访客（公开模式，公开账号是管理员）读 aiConfig：只读摘要或拒绝，不漏 Key
+	if code, body := call(admin, true, "/get", map[string]interface{}{"name": "aiConfig"}); !(code == 1005 || (code == 0 && strings.Contains(body, "readonly"))) || strings.Contains(body, "sk-test-secret") {
 		t.Fatalf("guest get aiConfig: code=%d body=%s", code, body)
 	}
 	// 管理员读/改 aiConfig：正常

@@ -88,6 +88,7 @@ func LetterAvatar(title, u string) string {
 	}
 	return "站"
 }
+
 const defaultIconJSON = `{"itemType":2,"src":"","text":"","backgroundColor":"#00000000","scale":0}`
 
 type itemState struct {

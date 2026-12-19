@@ -44,8 +44,8 @@ func IsStopOrCorrection(text string) bool {
 }
 
 var (
-	reCorrLead = regexp.MustCompile(`^(?:不对|不是这个|不是|错了|搞错了|弄错了|说错了|算了|是我记错了|我记错了|记错了|不好意思|抱歉)(?:啊|呀|了)?[，,。.！!；;\s]+`)
-	reCorrSay  = regexp.MustCompile(`^(?:我)?(?:说的是|要的是|指的是|想说的是|应该是|换成|改成|是)\s*`)
+	reCorrLead  = regexp.MustCompile(`^(?:不对|不是这个|不是|错了|搞错了|弄错了|说错了|算了|是我记错了|我记错了|记错了|不好意思|抱歉)(?:啊|呀|了)?[，,。.！!；;\s]+`)
+	reCorrSayR7 = regexp.MustCompile(`^(?:我)?(?:说的是|要的是|指的是|想说的是|应该是|换成|改成|是)\s*`)
 )
 
 // SplitCorrection 「不对，我说的是 B」「算了，删除 A」：去掉纠正的开头，后半句当作新的请求处理。
@@ -69,7 +69,7 @@ func RetargetLastProposal(db *gorm.DB, sessionID string, userID int, d *PanelDat
 	if reDirectDelete.MatchString(rest) || reDirectDelete2.MatchString(rest) || reDirectMove.MatchString(rest) {
 		return "", ""
 	}
-	names := reNameSplit.Split(cleanName(reCorrSay.ReplaceAllString(strings.TrimSpace(rest), "")), -1)
+	names := reNameSplit.Split(cleanName(reCorrSayR7.ReplaceAllString(strings.TrimSpace(rest), "")), -1)
 	var titles []string
 	for _, n := range names {
 		it, ok := findItemByName(d, cleanName(n))

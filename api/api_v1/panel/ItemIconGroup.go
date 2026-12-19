@@ -8,6 +8,7 @@ import (
 	"sun-panel/api/api_v1/common/base"
 	"sun-panel/global"
 	"sun-panel/models"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
@@ -32,6 +33,9 @@ type itemIconGroupEditRequest struct {
 }
 
 var groupInitLockPool keyedLockPool[uint]
+
+// GroupDedupeWindow 同名空分组被视为“重复提交”的时间窗口（v3.5 #28）
+var GroupDedupeWindow = 30 * time.Second
 
 func lockGroupInit(userID uint) func() {
 	return groupInitLockPool.Lock(userID)
@@ -239,6 +243,20 @@ func (a *ItemIconGroup) Edit(c *gin.Context) {
 	}
 	if created.Sort == 0 {
 		created.Sort = 9999
+	}
+	// v3.5 #28：重复提交（保存请求慢、用户连点、前端超时重试）：同名同类型、刚建不久（GroupDedupeWindow 内）且还是空的分组
+	// 视为同一次保存，直接返回它，不再建出 PERM-公开 x3 这种重复分组。导入时有意建的同名分组（会立刻加站）不受影响。
+	unlock := lockGroupInit(userInfo.ID)
+	defer unlock()
+	var existing models.ItemIconGroup
+	if err := global.Db.Where("user_id = ? AND title = ? AND (group_type = ? OR ((group_type = '' OR group_type IS NULL) AND ? = 'website')) AND created_at > ?",
+		userInfo.ID, created.Title, created.GroupType, created.GroupType, time.Now().Add(-GroupDedupeWindow)).Order("id DESC").Limit(1).Find(&existing).Error; err == nil && existing.ID != 0 {
+		var n int64
+		global.Db.Model(&models.ItemIcon{}).Where("user_id = ? AND item_icon_group_id = ?", userInfo.ID, existing.ID).Count(&n)
+		if n == 0 && existing.IsPrivate == created.IsPrivate {
+			apiReturn.SuccessData(c, existing)
+			return
+		}
 	}
 	if err := global.Db.Create(&created).Error; err != nil {
 		apiReturn.ErrorDatabase(c, err.Error())

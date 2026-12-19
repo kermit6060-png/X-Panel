@@ -19,11 +19,13 @@ import (
 var (
 	reDirectDelete  = regexp.MustCompile(`^(?:请|麻烦)?(?:帮我|给我)?(?:把)?(?:删除|删掉|删了|移除|去掉)(?:一下)?\s*(.+?)$`)
 	reDirectDelete2 = regexp.MustCompile(`^(?:请|麻烦)?(?:帮我|给我)?把\s*(.+?)\s*(?:删除|删掉|删了|移除|去掉)(?:吧|掉)?$`)
+	// v3.5 #16：「《X》删掉」「Netflix 删了吧」（指代解析后、或直接说站名）
+	reDirectDelete3 = regexp.MustCompile(`^(.+?)\s*(?:删除|删掉|删了|移除|去掉)(?:吧|掉|了)?$`)
 	reDirectMove    = regexp.MustCompile(`^(?:请|麻烦)?(?:帮我|给我)?(?:把)?\s*(.+?)\s*(?:移到|移动到|挪到|放到|转到|移去)\s*(.+?)$`)
 	reNameSplit     = regexp.MustCompile(`\s*[、，,；;]\s*|\s+和\s+|\s+以及\s+`)
 	reTrailPunct    = regexp.MustCompile(`[。！!？?\s]+$`)
 	reNameQuotes    = regexp.MustCompile(`^[《「“"'『【]+|[》」”"'』】]+$`)
-	reTailWords     = regexp.MustCompile(`(?:这个站|这些站|这个网站|这些网站|这几个站|网站|站点|吧|掉|一下)+$`)
+	reTailWords     = regexp.MustCompile(`(?:这个站|这些站|这个网站|这些网站|这几个站|网站|站点|吧|掉|一下|都|全都|也|给我|帮我)+$`)
 	reGroupTail     = regexp.MustCompile(`(?:分组|组)?(?:里|里面|中|去|下)?(?:吧)?$`)
 	// 批量/条件类删除交给模型（重复、死链、没描述、全部…）
 	reBulkWords   = regexp.MustCompile(`重复|死链|打不开|失效|全部|所有|没有描述|没描述|没图标|整个`)
@@ -125,6 +127,8 @@ func directWrite(d *PanelData, text string) (map[string]any, string, string) {
 		raw = m[1]
 	} else if m := reDirectDelete.FindStringSubmatch(t); m != nil {
 		raw = m[1]
+	} else if m := reDirectDelete3.FindStringSubmatch(t); m != nil {
+		raw = strings.TrimPrefix(strings.TrimSpace(m[1]), "把")
 	} else {
 		return nil, "", ""
 	}

@@ -137,12 +137,12 @@ func CountForeignLinks(reply string, d *PanelData) int {
 
 var (
 	// v3.4.1：必须带量词（第一个/第2条/第三站），且后面不是「分组/次/页/天…」：「第一个分组」「第一次」「第2页」不是指代
-	reRefOrdinal  = regexp.MustCompile(`第\s*([一二两三四五六七八九十\d]{1,3})\s*(?:个|条|项|名|家|款|站|网站|站点)(?:站|网站|站点)?`)
+	reRefOrdinal    = regexp.MustCompile(`第\s*([一二两三四五六七八九十\d]{1,3})\s*(?:个|条|项|名|家|款|站|网站|站点)(?:站|网站|站点)?`)
 	reOrdinalNotRef = regexp.MustCompile(`^\s*(?:分组|组|次|页|天|步|位|级|章|节|季|集|期|行|列|版|号|周|月|年|小时|分钟|问题|新闻|结果|链接|消息|条新闻)`)
-	reRefLast     = regexp.MustCompile(`(?:最后一个|最后那个|最后一条|倒数第一个)(?:站|网站)?`)
-	reRefPlural   = regexp.MustCompile(`(?:上面|刚才|刚刚|前面)?(?:它们|这些站|这些网站|那些站|这几个站|这几个|那几个|上面几个|上面这些|刚才这些|前面这些)`)
-	reRefSingular = regexp.MustCompile(`(?:刚才|刚刚|上面|前面|上一个说的)?(?:那个站|这个站|那个网站|这个网站|那个|这一个)|它`)
-	reRefLead     = regexp.MustCompile(`^(?:刚才|刚刚|上面|前面)(?:那个|这个)`)
+	reRefLast       = regexp.MustCompile(`(?:最后一个|最后那个|最后一条|倒数第一个)(?:站|网站)?`)
+	reRefPlural     = regexp.MustCompile(`(?:上面|刚才|刚刚|前面)?(?:它们|这些站|这些网站|那些站|这几个站|这几个|那几个|上面几个|上面这些|刚才这些|前面这些)`)
+	reRefSingular   = regexp.MustCompile(`(?:刚才|刚刚|上面|前面|上一个说的)?(?:那个站|这个站|那个网站|这个网站|那个|这一个)|它`)
+	reRefLead       = regexp.MustCompile(`^(?:刚才|刚刚|上面|前面)(?:那个|这个)`)
 )
 
 // refFollowOK 「那个」后面可以直接跟的字（动词、语气词）；跟别的汉字多半是“那个+名词”，不是指代

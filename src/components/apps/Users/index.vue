@@ -489,6 +489,11 @@ async function getList(page: number | null) {
         syncTotalUserCount(data.count || 0)
     }
   }
+  catch {
+    // v3.5 #27：请求超时/失败不再停在 No Data + 一直转圈（全局请求已有 20 秒超时），提示可以重试
+    if (seq === userListSeq)
+      message.warning('账号列表加载失败（服务器响应慢或连接中断），可以点搜索/刷新重试')
+  }
   finally {
     if (seq === userListSeq)
       tableIsLoading.value = false

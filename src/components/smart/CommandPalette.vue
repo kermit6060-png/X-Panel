@@ -217,6 +217,27 @@ const rows = computed<Row[]>(() => {
   return out
 })
 
+// v3.5 #30：同名的站各占一行：行的 key 用站 id（原来用序号，列表重排时同名站的行会被复用成一行），
+// 同名时标题后面带上域名区分；无障碍文本用「 · 」把标题、说明、分组隔开（原来连成一串）
+const dupTitles = computed(() => {
+  const seen = new Map<string, number>()
+  for (const r of rows.value) {
+    if (r.type === 'item')
+      seen.set(r.item.t, (seen.get(r.item.t) || 0) + 1)
+  }
+  return new Set([...seen].filter(([, n]) => n > 1).map(([k]) => k))
+})
+function rowKey(r: any, i: number) {
+  return r.type === 'item' ? `item-${r.item.id}` : `${r.type}-${i}`
+}
+function rowLabel(r: any) {
+  if (r.type === 'item')
+    return [r.item.t, r.item.d || hostOf(r.item.u), groupNames.value.get(r.item.g)].filter(Boolean).join(' · ')
+  if (r.type === 'cmd')
+    return [r.label, r.hint].filter(Boolean).join(' · ')
+  return undefined
+}
+
 // 结果是异步补进来的（语义补充、查网址、常用列表），行数变化后把高亮夹回范围内，避免高亮丢失或停在已消失的行上
 watch(() => rows.value.length, (n) => {
   if (active.value >= n)
@@ -532,15 +553,16 @@ function hostOf(u: string) {
             {{ t('inspecting') }}
           </div>
           <div
-            v-for="(r, i) in rows" :key="i" class="cp-row" :class="{ on: i === active }"
+            v-for="(r, i) in rows" :key="rowKey(r, i)" class="cp-row" :class="{ on: i === active }"
+            :aria-label="rowLabel(r)"
             @mousemove="onRowMouseMove(i, $event)" @click="pick(r, $event)"
           >
             <template v-if="r.type === 'item'">
               <img v-if="r.item.i" class="cp-fav" :src="r.item.i" alt="" loading="lazy">
               <span v-else class="cp-fav cp-fav-text">{{ r.item.t.slice(0, 1) }}</span>
               <span class="cp-main">
-                <span class="cp-title">{{ r.item.t }}</span>
-                <span class="cp-sub">{{ r.item.d || hostOf(r.item.u) }}</span>
+                <span class="cp-title">{{ r.item.t }}<span v-if="dupTitles.has(r.item.t)" class="cp-host"> · {{ hostOf(r.item.u) }}</span></span>
+                <span class="cp-sub"><span class="cp-sep" aria-hidden="true">— </span>{{ r.item.d || hostOf(r.item.u) }}</span>
               </span>
               <span class="cp-tag" :class="{ sem: r.sem }">{{ groupNames.get(r.item.g) }}<template v-if="r.why && r.why !== '标题'"> · {{ r.why }}</template></span>
             </template>
@@ -613,6 +635,8 @@ function hostOf(u: string) {
 .cp-fav-ai { font-size: 11px; }
 .cp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .cp-title { font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-sep { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.cp-host { opacity: .6; font-weight: normal; font-size: 12px; }
 .cp-sub { font-size: 12px; opacity: .55; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cp-tag { font-size: 12px; opacity: .55; white-space: nowrap; flex: none; }
 .cp-tag.sem { color: #6a4cff; opacity: .8; }

@@ -51,6 +51,15 @@ type TurnMeta struct {
 	Listed []MetaSite `json:"listed,omitempty"`
 	// Stopped 用户中途点了停止（保存的是已生成的部分）
 	Stopped bool `json:"stopped,omitempty"`
+	// v3.5：本轮实际处理的问题（纠错/纠正/继续之后的说法），纠正时以它为“上一轮的问题”
+	Intent string `json:"intent,omitempty"`
+	// v3.5：本轮列举的类别 key（“回到刚才修图的，第一个是啥”）
+	Topic string `json:"topic,omitempty"`
+	// v3.5：本轮没答完（超时/截断/兜底），“继续”按它重跑
+	Pending string `json:"pending,omitempty"`
+	// v3.5：等用户选择的事（网址已收藏 / 没说分组）
+	PendingDup *PendingDup `json:"pendingDup,omitempty"`
+	PendingAdd *PendingAdd `json:"pendingAdd,omitempty"`
 	// ForeignList 这一轮列出的是新闻/联网结果（不是面板站）：之后的「第 N 个」不再往回找面板列表（v3.4.1）
 	ForeignList bool `json:"foreignList,omitempty"`
 }

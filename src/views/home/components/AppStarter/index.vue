@@ -29,6 +29,7 @@ const mobileMenuOpen = ref(false)
 const isCompact = ref(false)
 const loggingOut = ref(false)
 
+// v3.5 #22：AI 设置只有管理员能看到这个入口（在下面 adminApps 里）；后端同样只允许管理员读写
 const regularApps = computed<AppItem[]>(() => [
   {
     name: t('apps.themeLanguage.appName'),
@@ -69,6 +70,12 @@ const regularApps = computed<AppItem[]>(() => [
     name: t('apps.exportImport.appName'),
     componentName: 'ImportExport',
     icon: 'lucide:arrow-left-right',
+  },
+  // v3.5 #35：回收站（最近 30 天删除的站，可恢复）
+  {
+    name: '回收站',
+    componentName: 'Trash',
+    icon: 'lucide:trash-2',
   },
   {
     name: t('apps.userInfo.appName'),

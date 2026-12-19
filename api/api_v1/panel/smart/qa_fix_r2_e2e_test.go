@@ -176,7 +176,7 @@ func TestR2InjectionSameTurnDeleteRefused(t *testing.T) {
 // #3 用户说加到「图片工具」，模型给了「视频资讯」的 id：拒绝；名字对、id 错：按名字纠正，卡片标题用解析后的分组
 func TestR2GroupMismatch(t *testing.T) {
 	e := setup(t)
-	d, _ := e.chat("把 https://qa-sec.example.com 添加到图片工具",
+	d, _ := e.chat("把 https://qa-sec.example.com 添加到图片工具，名字叫 QA-Sec，描述写安全测试站", // v3.5：单纯的「添加 URL 到 分组」已由服务端直出，这里加上额外要求走模型路径
 		step{tool: "propose_changes", args: map[string]any{"summary": "添加到视频资讯", "changes": []any{map[string]any{"op": "add", "url": "https://qa-sec.example.com", "title": "QA-Sec", "group_id": 11}}}},
 		step{text: "分组对不上，请确认。"})
 	if d.Proposal != nil {
@@ -186,7 +186,7 @@ func TestR2GroupMismatch(t *testing.T) {
 	if c := fmt.Sprint(tm[len(tm)-1]["content"]); !strings.Contains(c, "图片工具") || !strings.Contains(c, "id=12") {
 		t.Errorf("rejection must name the right group and id: %s", c)
 	}
-	d, _ = e.chat("把 https://qa-sec.example.com 添加到图片工具",
+	d, _ = e.chat("把 https://qa-sec.example.com 添加到图片工具，名字叫 QA-Sec，描述写安全测试站", // v3.5：单纯的「添加 URL 到 分组」已由服务端直出，这里加上额外要求走模型路径
 		step{tool: "propose_changes", args: map[string]any{"summary": "添加 QA-Sec 到视频资讯", "changes": []any{map[string]any{"op": "add", "url": "https://qa-sec.example.com", "title": "QA-Sec", "group_id": 11, "group_name": "图片工具"}}}},
 		step{text: "卡片在下面。"})
 	if d.Proposal == nil || len(d.Proposal.Changes) != 1 || d.Proposal.Changes[0].Text != "添加《QA-Sec》到「图片工具」" {

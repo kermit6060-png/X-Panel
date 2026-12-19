@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NButton, NCheckbox, NInput, useMessage } from 'naive-ui'
-import { aiChatBrief, aiChatSession, aiChatSessions, aiChatStream, aiClaimProposal, aiDeleteSession, aiReportProposal, aiUndoProposal } from '@/api/panel/aiChat'
+import { AiStreamError, aiChatBrief, aiChatSession, aiChatSessions, aiChatStream, aiClaimProposal, aiDeleteSession, aiReportProposal, aiUndoProposal, isReadOnlyIntent } from '@/api/panel/aiChat'
 import type { AiChange, AiChatBrief, AiExecItem, AiProposal, AiSessionBrief, AiSite } from '@/api/panel/aiChat'
 import { batchGenerateDescriptions, deletes, edit, getSiteFavicon, moveBatch } from '@/api/panel/itemIcon'
 // sun-panel 的分组接口；如果你的项目里名字不同，改这一行即可（只有“新建分组”用到）
@@ -9,7 +9,7 @@ import { edit as editGroup } from '@/api/panel/itemIconGroup'
 import { useAuthStore } from '@/store'
 import { AUTH_ACTIVE_SESSION_CHANGED_EVENT } from '@/store/modules/auth/helper'
 import { clearAiChatLocalCache } from '@/utils/authCache'
-import { dedupeSitesByUrl, renderMarkdown } from './safeMarkdown'
+import { dedupeSitesByUrl, renderMarkdown, stripDanglingLinks } from './safeMarkdown'
 
 const authStore = useAuthStore()
 const message = useMessage()
@@ -123,6 +123,8 @@ interface Msg {
   notice?: string
   /** /result 回报失败时暂存，下次打开/挂载时补报 */
   unreported?: { results: ExecResult[] }
+  /** v3.5 #5：执行中点了「停止」，剩下没执行的条目不再执行 */
+  cancelApply?: boolean
 }
 
 let msgSeq = 0
@@ -269,14 +271,23 @@ watch(() => authStore.token, (next, prev) => {
     resetForAuthChange()
 })
 
+// v3.5 #29：「新对话」和「打开历史/恢复会话」都会整体替换消息列表；慢的那个请求回来时如果视图已经换过了就丢弃，
+// 不再把旧对话（或旧开场白）盖回新对话上
+let viewSeq = 0
 function resetChat() {
+  viewSeq++
+  queued.value = ''
   abortCtrl?.abort()
   // v3.4：旧对话保存在服务端，「历史」里随时能打开（QA：新对话把旧会话直接丢了）
   sessionId = null
   localStorage.removeItem(SESSION_KEY)
   msgs.value = [defaultGreeting()]
   showHistory.value = false
-  loadBrief(true).then(() => saveMsgs())
+  const seq = viewSeq
+  loadBrief(true).then(() => {
+    if (seq === viewSeq)
+      saveMsgs()
+  })
 }
 
 // ---------------- 对话历史（v3.4） ----------------
@@ -332,9 +343,10 @@ function msgsFromServer(list: Array<{ role: 'user' | 'assistant', content: strin
 }
 async function loadSession(id: string, silent = false) {
   const ep = authEpoch
+  const seq = ++viewSeq
   try {
     const r: any = await aiChatSession(id)
-    if (ep !== authEpoch)
+    if (ep !== authEpoch || seq !== viewSeq)
       return
     if (r?.code !== 0) {
       if (!silent)
@@ -375,10 +387,22 @@ function retryLast() {
   input.value = lastUser.content
   send()
 }
+function openTrash() {
+  window.dispatchEvent(new CustomEvent('xpanel:tidy-open', { detail: { tab: 'trash' } }))
+}
+
+// v3.5 #32：回答还在输出时也能发：先排队，当前回答结束后自动发送（原来发送按钮被换成停止，打的字静默留在输入框里）
+const queued = ref('')
 async function send() {
   const text = input.value.trim()
-  if (!text || sending.value)
+  if (!text)
     return
+  if (sending.value) {
+    queued.value = text
+    input.value = ''
+    message.info('已排队：当前回答结束后自动发送')
+    return
+  }
   input.value = ''
   if (/回收站/.test(text) && /(打开|看看|查看|显示)/.test(text)) { window.dispatchEvent(new CustomEvent('xpanel:tidy-open', { detail: { tab: 'trash' } })); msgs.value.push({ id: newId(), role: 'user', content: text }, { id: newId(), role: 'assistant', content: '回收站已打开。' }); return }
   msgs.value.push({ id: newId(), role: 'user', content: text })
@@ -398,23 +422,38 @@ async function send() {
   const ep = authEpoch
   const live = () => ep === authEpoch
   scrollBottom()
+  const handlers = {
+    onSession: (id: string) => { if (live()) sessionId = id },
+    // 心跳（heartbeat）只用来保活：已经在出字或已有状态时不改动，绝不当正文
+    onProgress: (t: string, hb?: boolean) => { if (hb && (msg.content || msg.status)) return; msg.status = t },
+    onDelta: (t: string) => { msg.content += t; msg.status = ''; scrollBottom() },
+    onSites: (s: AiSite[]) => { msg.sites = dedupeSitesByUrl(s) },
+    onProposal: (p: AiProposal) => { setProposal(msg, p) },
+    // r7：纠正只给站名时服务端作废旧卡，旧卡同步变成「已取消」
+    onProposalCancelled: (id: string) => {
+      const old = msgs.value.find(x => x.proposal?.id === id)
+      if (old && old.pstate !== 'running') {
+        applyServerStatus(old, 'cancelled')
+        saveMsgs()
+        bcPost({ type: 'proposal', id, status: 'cancelled' })
+      }
+    },
+  }
   try {
-    const res = await aiChatStream(text, sessionId, {
-      onSession: (id) => { if (live()) sessionId = id },
-      // 心跳（heartbeat）只用来保活：已经在出字或已有状态时不改动，绝不当正文
-      onProgress: (t, hb) => { if (hb && (msg.content || msg.status)) return; msg.status = t },
-      onDelta: (t) => { msg.content += t; msg.status = ''; scrollBottom() },
-      onSites: (s) => { msg.sites = dedupeSitesByUrl(s) },
-      onProposal: (p) => { setProposal(msg, p) },
-      onProposalCancelled: (id) => {
-        const old = msgs.value.find(x => x.proposal?.id === id)
-        if (old && old.pstate !== 'running') {
-          applyServerStatus(old, 'cancelled')
-          saveMsgs()
-          bcPost({ type: 'proposal', id, status: 'cancelled' })
-        }
-      },
-    }, abortCtrl.signal)
+    let res
+    try {
+      res = await aiChatStream(text, sessionId, handlers, abortCtrl.signal)
+    }
+    catch (e: any) {
+      // v3.5 #3：只读的问题、还没收到任何正文时连接失败（Failed to fetch / network error）→ 自动重试一次；写操作绝不自动重发
+      if (e instanceof AiStreamError && e.kind !== 'http' && !e.gotText && !msg.content && isReadOnlyIntent(text) && live() && !abortCtrl.signal.aborted) {
+        msg.status = '连接中断，自动重试一次'
+        res = await aiChatStream(text, sessionId, handlers, abortCtrl.signal)
+      }
+      else {
+        throw e
+      }
+    }
     if (!live())
       return
     sessionId = res.sessionId || sessionId
@@ -424,10 +463,19 @@ async function send() {
       setProposal(msg, res.proposal)
   }
   catch (e: any) {
-    if (e?.name === 'AbortError')
-      msg.content = msg.content ? `${msg.content}\n\n（已停止）` : '（已停止）'
-    else
-      msg.content = msg.content ? `${msg.content}\n\n（连接中断：${e?.message || e}）` : `请求失败：${e?.message || e}`
+    // v3.5 #7：中途断开时，半截的「[站名](网址」不留成假链接
+    const partial = stripDanglingLinks(msg.content || '')
+    if (e?.name === 'AbortError') {
+      msg.content = partial ? `${partial}\n\n（已停止）` : '（已停止）'
+    }
+    else {
+      const why = e instanceof AiStreamError && e.kind === 'idle'
+        ? `连接中断：${e.message}`
+        : `连接中断：${e?.message || e}`
+      msg.content = partial
+        ? `${partial}\n\n（${why}。可以点「重试」，或说「继续」）`
+        : `请求失败（${why}）。可以点下面的「重试」；「健康报告」「检测死链」「查重」这类说法不需要模型，通常几秒就有结果。`
+    }
   }
   finally {
     msg.streaming = false
@@ -437,6 +485,13 @@ async function send() {
       clearInterval(elapsedTimer)
       saveMsgs()
       scrollBottom()
+      // 排队的消息：当前回答结束后自动发出
+      if (queued.value) {
+        const next = queued.value
+        queued.value = ''
+        input.value = next
+        nextTick(() => send())
+      }
     }
   }
 }
@@ -495,8 +550,9 @@ async function execChange(c: AiChange, m: Msg, ops: LiveOp[]): Promise<Undo | un
     case 'add': {
       let src = ''
       try {
-        const fav: any = await getSiteFavicon(c.url || '')
-        if (fav.code === 0 && fav.data?.iconUrl)
+        // v3.5 #5：图标最多等 5 秒，抓不到就用文字图标，不拖慢添加
+        const fav: any = await Promise.race([getSiteFavicon(c.url || ''), sleep(5000).then(() => null)])
+        if (fav?.code === 0 && fav.data?.iconUrl)
           src = fav.data.iconUrl
       }
       catch {}
@@ -528,25 +584,15 @@ async function execChange(c: AiChange, m: Msg, ops: LiveOp[]): Promise<Undo | un
       ops.push({ op: 'create_group' })
       return undefined
     }
-    case 'fill_icon': {
-      if (!s)
-        throw new Error('缺少原始数据')
-      let icon: any = letterIcon(s.title, s.url)
-      try {
-        const fav: any = await getSiteFavicon(s.url || '')
-        if (fav.code === 0 && fav.data?.iconUrl)
-          icon = { ...iconOf(), src: fav.data.iconUrl }
-      }
-      catch {}
-      must(await edit({ id: c.itemId, title: s.title, url: s.url, description: s.description, itemIconGroupId: s.gid, icon } as any), '补图标')
-      ops.push({ op: 'fill_icon', itemId: c.itemId, groupId: s.gid })
-      return async () => { must(await edit({ id: c.itemId, title: s.title, url: s.url, description: s.description, itemIconGroupId: s.gid, icon: iconOf(s.iconJson) } as any), '撤销补图标') }
-    }
     case 'batch_fill': {
       let done = 0
       let failed = 0
       let remaining = -1
       for (let round = 0; round < 20 && remaining !== 0; round++) {
+        if (m.cancelApply) {
+          m.status = ''
+          throw new Error(`已停止：补了 ${done} 个，还剩 ${remaining < 0 ? '若干' : remaining} 个没补`)
+        }
         const d = must(await batchGenerateDescriptions(), '批量补描述').data || {}
         done += d.success ?? 0
         failed += d.failed ?? 0
@@ -806,9 +852,15 @@ async function confirmProposal(m: Msg) {
       } })
     }
   }
+  m.cancelApply = false
   for (const c of (claim.data?.changes ?? []) as AiChange[]) {
     if (serverDone.has(c.index))
       continue
+    // v3.5 #5：点了停止 → 剩下的条目不再执行，明确标成“未执行”
+    if (m.cancelApply) {
+      results.push({ index: c.index, ok: false, error: '已停止，未执行' })
+      continue
+    }
     try {
       const undo = await execChange(c, m, ops)
       results.push({ index: c.index, ok: true })
@@ -827,6 +879,9 @@ async function confirmProposal(m: Msg) {
   m.status = ''
   m.results = results
   m.pstate = 'done'
+  if (m.cancelApply)
+    m.notice = '已停止：已完成的条目保留（见 ✓），没执行的标为“未执行”'
+  m.cancelApply = false
   if (claim.data?.status === 'partial' || claim.data?.status === 'failed')
     m.notice = claim.data.status === 'partial' ? '只有部分条目生效，失败的条目见上面的 ✗' : '这张卡没有任何条目生效'
   // 先落盘：即使回报还没成功就刷新，也不会把已执行的卡复活成「确认」
@@ -987,7 +1042,7 @@ onBeforeUnmount(() => {
             </div>
             <!-- renderMarkdown 先整体转义再加有限格式，只放行 http(s) 链接 -->
             <!-- eslint-disable-next-line vue/no-v-html -->
-            <div v-else-if="m.content" class="ai-chat-text ai-md" v-html="renderMarkdown(m.content)" />
+            <div v-else-if="m.content" class="ai-chat-text ai-md" v-html="renderMarkdown(m.content, { streaming: m.streaming })" />
             <div v-if="m.streaming && m.status" class="ai-chat-status">
               {{ m.status }}… {{ elapsed }}s
             </div>
@@ -1025,7 +1080,10 @@ onBeforeUnmount(() => {
                 <NButton size="small" type="primary" :loading="m.pstate === 'running'" :disabled="!m.selected?.length" @click="confirmProposal(m)">
                   确认{{ m.proposal.changes.length > 1 ? `（${m.selected?.length ?? 0} 项）` : '' }}
                 </NButton>
-                <NButton size="small" :disabled="m.pstate === 'running'" @click="cancelProposal(m)">
+                <NButton v-if="m.pstate === 'running'" size="small" :disabled="m.cancelApply" @click="m.cancelApply = true">
+                  {{ m.cancelApply ? '正在停止…' : '停止' }}
+                </NButton>
+                <NButton v-else size="small" @click="cancelProposal(m)">
                   取消
                 </NButton>
               </div>
@@ -1055,6 +1113,12 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="authStore.token" class="ai-chat-chips">
         <button v-for="q in ['健康报告','检测死链','查重','帮我整理']" :key="q" @click="input = q; send()">{{ q }}</button>
+        <!-- v3.5 #35：回收站入口（系统设置里也有） -->
+        <button @click="openTrash">回收站</button>
+      </div>
+      <div v-if="queued" class="ai-chat-queued">
+        已排队：「{{ queued.length > 24 ? `${queued.slice(0, 24)}…` : queued }}」，当前回答结束后自动发送
+        <button class="ai-chat-mini" @click="queued = ''">取消排队</button>
       </div>
       <div class="ai-chat-input">
         <NInput
@@ -1063,8 +1127,8 @@ onBeforeUnmount(() => {
           @keydown.enter.exact.prevent="send"
         />
         <NButton v-if="sending" @click="abortCtrl?.abort()">停止</NButton>
-        <NButton v-else type="primary" @click="send">
-          发送
+        <NButton type="primary" :secondary="sending" @click="send">
+          {{ sending ? '排队' : '发送' }}
         </NButton>
       </div>
     </div>
@@ -1139,6 +1203,7 @@ onBeforeUnmount(() => {
 }
 .ai-chat-action-btns { margin-top: 8px; display: flex; gap: 8px; }
 .ai-chat-done { margin-top: 6px; color: #00876f; font-size: 13px; font-weight: 600; }
+.ai-chat-queued { padding: 4px 10px 0; font-size: 12px; opacity: .75; display: flex; gap: 8px; align-items: center; }
 .ai-chat-chips { display:flex; gap:6px; padding:6px 10px 0; flex-wrap:wrap; } .ai-chat-chips button { border:1px solid rgba(124,92,255,.4); background:rgba(124,92,255,.12); color:inherit; border-radius:999px; padding:3px 10px; font-size:12px; cursor:pointer; }
 .ai-chat-input {
   display: flex; gap: 8px; padding: 11px 12px; align-items: flex-end;

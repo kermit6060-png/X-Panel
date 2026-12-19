@@ -122,14 +122,18 @@ func DeleteSession(db *gorm.DB, sessionID string, userID int, actor string) bool
 	}) == nil
 }
 
+// MsgLoginRequired 需要登录的接口给访客/未登录的统一回答
+const MsgLoginRequired = "请先登录"
+
 // Sessions GET /panel/ai/sessions
 func (h *Handlers) Sessions(c *gin.Context) {
 	if !h.ready(c) {
 		return
 	}
 	who := h.Deps.Who(c)
+	// v3.5 #24：未登录 / 访客一律要求登录（原来回 code 0 + 空列表）
 	if who.Guest || who.UserID <= 0 {
-		OK(c, gin.H{"sessions": []SessionBrief{}})
+		Fail(c, MsgLoginRequired)
 		return
 	}
 	c.Header("Cache-Control", "no-store")
@@ -143,7 +147,7 @@ func (h *Handlers) SessionDelete(c *gin.Context) {
 	}
 	who := h.Deps.Who(c)
 	if who.Guest || who.UserID <= 0 {
-		Fail(c, "访客没有对话历史")
+		Fail(c, MsgLoginRequired)
 		return
 	}
 	if !DeleteSession(h.Deps.DB(), c.Param("id"), who.UserID, who.Actor()) {

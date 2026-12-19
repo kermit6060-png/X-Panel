@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { UploadFileInfo, UploadInst } from 'naive-ui'
 import { NAlert, NButton, NCheckbox, NCheckboxGroup, NDivider, NRadioButton, NRadioGroup, NSpace, NUpload, NUploadDragger, useMessage } from 'naive-ui'
 import { RoundCardModal, SvgIcon } from '@/components/common'
@@ -9,7 +9,7 @@ import type { BrowserBookmarkParseResult } from '@/utils/browserBookmarks'
 import { BrowserBookmarkFormatError, isChromiumBookmarksJson, parseBrowserBookmarksHtml, parseChromiumBookmarksJson } from '@/utils/browserBookmarks'
 import type { BackupZipImportResult, ImportGroupResult, ImportOverwriteGroupPayload } from '@/api/panel/itemIcon'
 import { exportBackupZip, importAppend, importBackupZip, importOverwrite } from '@/api/panel/itemIcon'
-import { usePanelState } from '@/store'
+import { useAuthStore, usePanelState } from '@/store'
 import { bytesToSize } from '@/utils/cmn'
 import { t } from '@/locales'
 import safariIcon from '@/assets/browser_svg/safari.svg'
@@ -18,6 +18,9 @@ import edgeIcon from '@/assets/browser_svg/edge.svg'
 
 const ms = useMessage()
 const panelState = usePanelState()
+const authStore = useAuthStore()
+/** v3.5 #23：覆盖导入会清空当前账号的全部分组和站，只对管理员显示（后端本来就只动当前账号自己的数据） */
+const canOverwrite = computed(() => authStore.userInfo?.role === 1)
 
 const appendUploadRef = ref<UploadInst | null>(null)
 const overwriteUploadRef = ref<UploadInst | null>(null)
@@ -44,6 +47,8 @@ const MAX_IMPORT_BOOKMARK_BYTES = 20 * 1024 * 1024
 const MAX_IMPORT_ZIP_BYTES = 256 * 1024 * 1024
 
 function handleFileChangeWithMode(options: { file: UploadFileInfo; fileList: Array<UploadFileInfo> }, mode: 'append' | 'overwrite') {
+  if (mode === 'overwrite' && !canOverwrite.value)
+    mode = 'append'
   importMode.value = mode
   handleFileChange(options)
 }
@@ -484,6 +489,7 @@ async function handleStartImport() {
       </NUpload>
 
       <NUpload
+        v-if="canOverwrite"
         ref="overwriteUploadRef"
         accept=".zip,.html,.htm,.sun-panel.json,.sunpanel.json,.json,application/zip,text/html,application/json"
         directory-dnd

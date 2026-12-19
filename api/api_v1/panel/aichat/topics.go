@@ -65,6 +65,13 @@ var Topics = []Topic{
 		Hosts: []string{"speedtest.net", "fast.com", "browserleaks.com", "ipleak.net", "ip.sb", "ipinfo.io", "whatismyip", "dnsleaktest.com", "test-ipv6.com", "ipv6.google.com", "whois", "cloudflare.com/cdn-cgi/trace", "itdog.cn", "boce.com"}},
 }
 
+func init() {
+	// v3.5 #19：「有啥好玩的」要能找到游戏站
+	Topics = append(Topics, Topic{Key: "游戏",
+		Words: []string{"游戏", "手游", "网游", "单机", "主机游戏", "电竞", "game", "games", "gaming", "steam"},
+		Hosts: []string{"steampowered.com", "steamcommunity.com", "epicgames.com", "4399.com", "7k7k.com", "taptap.cn", "taptap.io", "nintendo.com", "playstation.com", "xbox.com", "gamersky.com", "3dmgame.com", "itch.io", "ign.com", "gog.com", "ea.com", "blizzard.com", "mihoyo.com", "hoyoverse.com"}})
+}
+
 // topicAliases 有序（与 TS Object.entries 顺序一致，先命中先用）。
 var topicAliases = [][2]string{
 	{"影视", "视频"}, {"电影", "视频"}, {"追剧", "视频"}, {"流媒体", "视频"}, {"直播", "视频"}, {"短视频", "视频"}, {"动漫", "视频"}, {"番剧", "视频"}, {"看剧", "视频"},
@@ -81,11 +88,12 @@ var topicAliases = [][2]string{
 	{"邮件", "邮箱"},
 	{"测速", "网络工具"}, {"网络", "网络工具"}, {"dns", "网络工具"},
 	{"歌", "音乐"}, {"听歌", "音乐"}, {"播客", "音乐"},
+	{"手游", "游戏"}, {"网游", "游戏"}, {"电竞", "游戏"}, {"玩游戏", "游戏"},
 }
 
 var (
 	reTopicPunct = regexp.MustCompile(`[？?！!。，,、；;：:"'“”‘’（）()【】\[\]]`)
-	reTopicStop  = regexp.MustCompile(`(?i)(请|帮我|帮忙|给我|麻烦|一下|列出|列一下|列举|罗列|看看|找找|找一下|找|推荐|所有|全部|全都|一共|总共|我的|你的|面板|收藏|这个|里面|里|中|有没有|有哪些|有什么|哪些|什么|好用的|好用|常用的|不错的|靠谱的|的|类|类型|相关|方面|几个|几款|几家|一些|那些|网站|网址|站点|站|工具|平台|应用|分组|组)`)
+	reTopicStop  = regexp.MustCompile(`(?i)(我说的|我是说|我的意思是|我要的是|我想要|我想看|我想找|想看|想找|给我看|而是|不是|不对|分组|请|帮我|帮忙|给我|麻烦|一下|列出|列一下|列举|罗列|看看|找找|找一下|找|推荐|所有|全部|全都|一共|总共|我的|你的|面板|收藏|这个|里面|里|中|有没有|有哪些|有什么|哪些|什么|好用的|好用|常用的|不错的|靠谱的|的|类|类型|相关|方面|几个|几款|几家|一些|那些|网站|网址|站点|站|工具|平台|应用|组)`)
 	reTopicApps  = regexp.MustCompile(`(?i)\bapps?\b`)
 	reShortEn    = regexp.MustCompile(`^[a-z]{1,3}$`)
 )
@@ -248,7 +256,7 @@ var (
 	reListIntent = regexp.MustCompile(`(列出|列一下|列举|所有|全部|有哪些|有什么|推荐|哪些|找.{0,6}(网站|站))`)
 	reListObj    = regexp.MustCompile(`(网站|站点|站|工具|平台|分组|组|收藏)`)
 	reWantsAll   = regexp.MustCompile(`(列出|列一下|列举|所有|全部)`)
-	reNewsStop   = regexp.MustCompile(`(?i)(今天|今日|昨天|最近|最新|这几天|有什么|有哪些|有没有|帮我|给我|看看|查一下|查查|搜一下|说说|讲讲|一下|的|吗|呢|？|\?|。|！|!|新闻|快讯|要闻|头条|消息|最新消息|发生了什么|news)`)
+	reNewsStop   = regexp.MustCompile(`(?i)(查下|看下|搜下|今天|今日|昨天|最近|最新|这几天|有什么|有哪些|有没有|帮我|给我|看看|查一下|查查|搜一下|说说|讲讲|一下|的|吗|呢|？|\?|。|！|!|新闻|快讯|要闻|头条|消息|最新消息|发生了什么|news)`)
 )
 
 // DetectIntent 意图：列举类 / 新闻类。命中时服务端先把数据查好，省掉模型一轮“决定调工具”的时间。
@@ -268,6 +276,12 @@ func DetectIntent(text string) *Intent {
 	}
 	if reListIntent.MatchString(t) && reListObj.MatchString(t) {
 		topic := ExtractTopic(t)
+		// v3.5 #10/#11：错别字（视屏）、拼音（shipin）、繁体映射到类别
+		if topic != "" && TopicOf(topic) == nil {
+			if lt := ResolveTopicLoose(topic); lt != nil {
+				topic = lt.Key
+			}
+		}
 		if topic != "" && runeLen(topic) <= 12 {
 			return &Intent{Kind: "list", Topic: topic}
 		}

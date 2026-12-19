@@ -165,49 +165,49 @@ func DirectAdd(d *PanelData, text string) map[string]any {
 func directAdd(d *PanelData, text string) (map[string]any, string, string) {
 	note, ask := "", ""
 	args := func() map[string]any {
-	t := strings.TrimSpace(text)
-	if !reAddVerb.MatchString(t) || runeLen(t) > 600 {
-		return nil
-	}
-	locs := reURLInMsg.FindAllStringIndex(t, -1)
-	// 单个网址：只有「把 URL 加到 X组」这种分组说死的才直出（模型慢时不卡死）；没说分组的交给模型抓页面写描述
-	if len(locs) == 0 || len(locs) > LimitMaxChanges {
-		return nil
-	}
-	if len(locs) == 1 && !regexp.MustCompile(`(?:加到|加入|放到|存到|添加到|收藏到|加进).{1,20}(?:分组|组)`).MatchString(t) {
-		return nil
-	}
-	m := reAddGroup.FindStringSubmatch(t)
-	if m == nil {
-		return nil
-	}
-	gname := strings.TrimSpace(m[1])
-	if strings.HasPrefix(gname, "http") {
-		return nil
-	}
-	var gid int
-	gid, note, ask = ResolveGroupForWrite(d, gname)
-	if gid == 0 {
-		return nil
-	}
-	var changes []any
-	prev := 0
-	for _, loc := range locs {
-		u := strings.TrimRight(t[loc[0]:loc[1]], ".。")
-		seg := t[prev:loc[0]]
-		prev = loc[1]
-		title := strings.TrimSpace(reAddLead.ReplaceAllString(strings.TrimSpace(seg), ""))
-		title = strings.Trim(title, " 、，,；;：:和及与「」“”\"《》()（）")
-		if runeLen(title) > 30 || strings.Contains(title, "http") {
-			title = ""
+		t := strings.TrimSpace(text)
+		if !reAddVerb.MatchString(t) || runeLen(t) > 600 {
+			return nil
 		}
-		c := map[string]any{"op": "add", "url": u, "group_id": float64(gid), "group_name": d.GroupNames[gid]}
-		if title != "" {
-			c["title"] = title
+		locs := reURLInMsg.FindAllStringIndex(t, -1)
+		// 单个网址：只有「把 URL 加到 X组」这种分组说死的才直出（模型慢时不卡死）；没说分组的交给模型抓页面写描述
+		if len(locs) == 0 || len(locs) > LimitMaxChanges {
+			return nil
 		}
-		changes = append(changes, c)
-	}
-	return map[string]any{"summary": "添加到「" + d.GroupNames[gid] + "」", "changes": changes}
+		if len(locs) == 1 && !regexp.MustCompile(`(?:加到|加入|放到|存到|添加到|收藏到|加进).{1,20}(?:分组|组)`).MatchString(t) {
+			return nil
+		}
+		m := reAddGroup.FindStringSubmatch(t)
+		if m == nil {
+			return nil
+		}
+		gname := strings.TrimSpace(m[1])
+		if strings.HasPrefix(gname, "http") {
+			return nil
+		}
+		var gid int
+		gid, note, ask = ResolveGroupForWrite(d, gname)
+		if gid == 0 {
+			return nil
+		}
+		var changes []any
+		prev := 0
+		for _, loc := range locs {
+			u := strings.TrimRight(t[loc[0]:loc[1]], ".。")
+			seg := t[prev:loc[0]]
+			prev = loc[1]
+			title := strings.TrimSpace(reAddLead.ReplaceAllString(strings.TrimSpace(seg), ""))
+			title = strings.Trim(title, " 、，,；;：:和及与「」“”\"《》()（）")
+			if runeLen(title) > 30 || strings.Contains(title, "http") {
+				title = ""
+			}
+			c := map[string]any{"op": "add", "url": u, "group_id": float64(gid), "group_name": d.GroupNames[gid]}
+			if title != "" {
+				c["title"] = title
+			}
+			changes = append(changes, c)
+		}
+		return map[string]any{"summary": "添加到「" + d.GroupNames[gid] + "」", "changes": changes}
 	}()
 	if ask != "" {
 		return nil, "", ask
@@ -252,36 +252,112 @@ func RunDirectAdd(t *ToolCtx, text string) (string, bool) {
 
 // ---------------- 兜底回答 ----------------
 
-// DeterministicFallback 模型超时/太忙/出错且一个字都没给时的兜底：先按关键词在收藏里找，找不到就告诉用户可以直接用哪些不需要模型的说法。
+var reQuotedTitle = regexp.MustCompile(`《([^》]{1,60})》`)
+
+// DeterministicFallback 模型超时/太忙/出错且一个字都没给时的兜底（v3.5 #17：必须真的相关，宁可说没找到也不给无关的站）：
+//  1. 问的是某个站（《X》/「X 是啥」）→ 用库里存的信息回答
+//  2. 问的是一类站（修图、视频…，含错别字/拼音）→ 按类别词表找，只列真正命中的
+//  3. 其余按关键词找，只要标题/描述/域名里真的出现了关键词的；都没有就明说没找到
 func DeterministicFallback(t *ToolCtx, text, why string) string {
 	head := "AI 模型这会儿响应不过来（" + strings.TrimSuffix(why, "。") + "）。"
+	menu := "这些说法不需要模型、随时可用：「健康报告」「检测死链」「查重」「帮我整理」「有哪些视频网站」「删除 某站」「把 某站 移到 某分组」「今天有什么新闻」。"
 	// 长问题里问到体检数字的：先把能确定的数字给出来
 	if t != nil && t.Data != nil {
 		if notes := LongAskPrefetch(t, text); len(notes) > 0 {
 			head += "\n\n" + strings.TrimPrefix(notes[0], "面板体检（服务端已算好，直接引用）：") + "\n\n"
 		}
 	}
-	// v3.4.1：写操作（删/移/加…）超时只说“没改动”，不拿搜索结果凑数；问题里抠不出主题词（「我第一次用，有什么建议」）也不搜，免得列出不相干的站
+	// v3.4.1（r7）：写操作（删/移/加…）超时只说“没改动”，不拿搜索结果凑数
 	if reWriteVerbs.MatchString(text) {
 		return head + "面板没有任何改动。稍后再说一次；简单的「删除 某站」「把 某站 移到 某分组」不需要模型，可以直接用。"
 	}
-	if t != nil && t.Search != nil && t.Data != nil && ExtractTopic(text) != "" {
-		t.Search.embedDown = true // 兜底只用关键词，不再等向量接口
-		q := ExtractTopic(text)
-		hits := t.Search.Search(runeSlice(q, 60), 6)
-		if len(hits) > 0 {
-			lines := make([]string, len(hits))
-			for i, h := range hits {
-				d := ""
-				if h.Item.Description != "" {
-					d = " " + shortDesc(h.Item.Description)
-				}
-				lines[i] = fmt.Sprintf("- %s%s（%s）", MdLink(h.Item.Title, h.Item.URL), d, t.Data.GroupNames[h.Item.GID])
-			}
-			return head + "你找的可能是这些：\n\n" + strings.Join(lines, "\n") + "\n\n稍后再问一次，我再细答。"
+	if t == nil || t.Data == nil {
+		return head + menu
+	}
+	d := t.Data
+	norm := NormalizeTypos(text)
+	// 1. 某个站
+	if ms := reQuotedTitle.FindAllStringSubmatch(norm, -1); len(ms) == 1 {
+		if it, ok := findItemByName(d, ms[0][1]); ok {
+			return head + "先按收藏里存的信息回答：" + siteAnswer(d, it)
 		}
 	}
-	return head + "这些说法不需要模型、随时可用：「健康报告」「检测死链」「查重」「帮我整理」「有哪些视频网站」「删除 某站」「把 某站 移到 某分组」「今天有什么新闻」。"
+	if m := reWhatIsName.FindStringSubmatch(strings.TrimSpace(norm)); m != nil {
+		name := strings.Trim(strings.TrimSpace(m[1]), "《》「」")
+		if it, ok := resolveSure(d, name); ok {
+			return head + "先按收藏里存的信息回答：" + siteAnswer(d, it)
+		}
+		if k := KnownSiteOutsidePanel(name); k != "" {
+			return head + k
+		}
+	}
+	// 2. 一类站
+	key := TopicKeyIn(norm)
+	if k, ok := EnglishListTopic(norm); ok {
+		key = k
+	}
+	if key == "" {
+		if tp := ResolveTopicLoose(ExtractTopic(norm)); tp != nil {
+			key = tp.Key
+		}
+	}
+	if key != "" {
+		var lines []string
+		for _, h := range TopicKeywordHits(d, key) {
+			if h.Score < 2 || d.WebpageGroupIDs[h.Item.GID] {
+				continue
+			}
+			lines = append(lines, listLine(d, h.Item))
+			if len(lines) >= 10 {
+				break
+			}
+		}
+		if len(lines) > 0 {
+			return head + "先按类别在收藏里找到这些「" + key + "」类的站：\n\n" + strings.Join(lines, "\n") + "\n\n稍后再问一次，我再细答。"
+		}
+		return head + "收藏里没找到「" + key + "」类的站。要推荐的话稍后再问一次，我联网找。"
+	}
+	// 3. 关键词（必须真的命中）
+	if t.Search != nil {
+		t.Search.embedDown = true // 兜底只用关键词，不再等向量接口
+		q := ExtractTopic(norm)
+		if q == "" {
+			q = norm
+		}
+		toks := t.Search.tokens(runeSlice(q, 60))
+		var lines []string
+		for _, h := range t.Search.Search(runeSlice(q, 60), 6) {
+			if !realMatch(h.Item, toks) {
+				continue
+			}
+			lines = append(lines, listLine(d, h.Item))
+		}
+		if len(lines) > 0 {
+			return head + "先按关键词在收藏里找到这些：\n\n" + strings.Join(lines, "\n") + "\n\n稍后再问一次，我再细答。"
+		}
+	}
+	return head + menu
+}
+
+// realMatch 关键词真的出现在标题/描述/域名里（不算分组名、不算模糊近似）
+func realMatch(it Item, toks []string) bool {
+	hay := strings.ToLower(it.Title + " " + it.Description + " " + searchHost(it.URL))
+	for _, tk := range toks {
+		if runeLen(tk) < 2 || IsEnglishNoise(tk) {
+			continue // v3.5 #34：英文虚词（my/the/one/about）和过短的英文片段不算命中
+		}
+		if asciiLetters(tk) {
+			// 英文按词边界：ai 不命中 dnsai、one 不命中 onedrive
+			if wordHit(hay, tk) || (len(tk) >= 4 && strings.Contains(hay, tk)) {
+				return true
+			}
+			continue
+		}
+		if strings.Contains(hay, tk) {
+			return true
+		}
+	}
+	return false
 }
 
 // ---------------- 长问题预取 ----------------
@@ -298,7 +374,7 @@ func LongAskPrefetch(t *ToolCtx, text string) []string {
 	var notes []string
 	if reAskHealth.MatchString(text) {
 		h := t.Data.ComputeHealth()
-		notes = append(notes, fmt.Sprintf("面板体检（服务端已算好，直接引用）：共 %d 个网站导航站、%d 个分组；缺描述 %d 个，缺图标 %d 个，重复网址 %d 组。", h.NavTotal, t.Data.NavStats().Groups, len(h.NoDescription), len(h.NoIcon), len(h.DuplicateGroups)))
+		notes = append(notes, fmt.Sprintf("面板体检（服务端已算好，直接引用）：共 %d 个网站导航站、%d 个分组；缺描述 %d 个，缺图标 %d 个，重复网址 %d 组。", h.NavTotal, len(t.Data.Groups), len(h.NoDescription), len(h.NoIcon), len(h.DuplicateGroups)))
 	}
 	return notes
 }

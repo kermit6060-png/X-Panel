@@ -71,6 +71,10 @@ func setup(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	e := &env{t: t, db: db, probes: map[string]int{}, status: map[string]int{}, ip: "1.2.3.4"}
+	// v3.5：确认后的标题/描述后台补抓默认关掉（异步写库会和断言抢时间）；需要的用例自己打开
+	prevBackfill := aichat.AsyncBackfill
+	aichat.AsyncBackfill = func(func()) {}
+	t.Cleanup(func() { aichat.AsyncBackfill = prevBackfill })
 	seed(t, db)
 
 	// 假模型：chat/completions（按脚本）+ bge-m3 向量
@@ -441,6 +445,7 @@ func TestNewsDirect(t *testing.T) {
 }
 
 func TestWebSearchCappedAt2(t *testing.T) {
+	legacyMultiStep(t) // 提速版：这里测的是旧的多轮工具模式（XPANEL_AI_SINGLE_CALL=0）下的每轮上限
 	e := setup(t)
 	d, a := e.chat("帮我查查 photopea 是什么",
 		step{tool: "web_search", args: map[string]any{"query": "a"}},
@@ -808,6 +813,7 @@ func TestHousekeeperDeadLinks(t *testing.T) {
 }
 
 func TestCheckLinksTool(t *testing.T) {
+	legacyMultiStep(t) // 提速版：这里测的是旧的多轮工具模式（XPANEL_AI_SINGLE_CALL=0）下的每轮上限
 	e := setup(t)
 	e.status["pixlr.com"] = 500
 	d, a := e.chat("链接都还好吗", step{tool: "check_links", args: map[string]any{}}, step{tool: "check_links", args: map[string]any{}}, step{text: "查完了"})
@@ -855,4 +861,11 @@ func TestSmartIndexSuggestClick(t *testing.T) {
 	if a.Code == 0 {
 		t.Errorf("inspect must refuse private address")
 	}
+}
+
+// legacyMultiStep 提速版默认单次调用（工具最多一轮）；测旧多轮模式的用例临时切回旧模式
+func legacyMultiStep(t *testing.T) {
+	old := aichat.SingleCallEnabled
+	aichat.SingleCallEnabled = false
+	t.Cleanup(func() { aichat.SingleCallEnabled = old })
 }

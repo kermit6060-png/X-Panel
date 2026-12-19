@@ -149,6 +149,7 @@ var (
 // TidyReply 收尾清洗：修模型写坏的链接（括号里有空格、全角括号）、去掉分隔线和落单的 **
 func TidyReply(md string) string {
 	s := reBadLink.ReplaceAllString(md, "[$1]($2)")
+	s = CloseDanglingLinks(s)
 	s = reHRule.ReplaceAllString(s, "")
 	s = reManyNL.ReplaceAllString(s, "\n\n")
 	lines := strings.Split(s, "\n")
@@ -167,6 +168,10 @@ func TidyReply(md string) string {
 func MdLink(title, u string) string {
 	t := strings.NewReplacer("[", "【", "]", "】").Replace(title)
 	t = strings.TrimSpace(reSpaces.ReplaceAllString(t, " "))
+	if t == "" {
+		// v3.5 #6：没有标题的站不能渲染成空链接（前端只剩“（分组）”）：用域名兜底
+		t = strings.NewReplacer("[", "【", "]", "】").Replace(displayTitle("", u))
+	}
 	uu := strings.TrimSpace(u)
 	uu = strings.NewReplacer("(", "%28", ")", "%29").Replace(uu)
 	uu = reSpaceOne.ReplaceAllString(uu, "%20")
@@ -351,25 +356,98 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 		return nil, errors.New("创建会话失败")
 	}
 	history := LoadHistory(db, sessionID, HistoryMessages)
-	// v3.4 指代：「第一个」「它」「这些」按上一轮列出的站由服务端解析；workText 给服务端直出逻辑用，原话照常存库
-	// v3.4.1 纠正：「不对，我说的是 B」「算了，删除 A」——去掉纠正开头，后半句当新请求；只给了站名时沿用上一张卡的操作
-	intentText := userText
+	// v3.5 #2：整轮硬时限（XPANEL_AI_TURN_BUDGET，默认 45 秒）覆盖模型调用、重试、工具（含链接检测、向量检索、新闻）。
+	// 用户点停止仍按 ctx 判断；bctx 到点只代表“时间用完”，用已有内容收尾 + 确定性兜底。
+	// v3.6（提速）：截止时间从本轮开始算（started+hardStop），读库的时间也算在内。
+	bctx, bcancel := context.WithDeadline(ctx, started.Add(hardStop))
+	defer bcancel()
+	// v3.6（提速）：单次调用模式（XPANEL_AI_SINGLE_CALL=0 退回旧的多轮工具模式，仅排障）
+	fast := SingleCallEnabled
+	// v3.5 对话理解：错别字/繁体 → 纠正/继续/回到某类别 → 指代。原话照常存库，intentText 只用于识别。
+	normText := NormalizeTypos(userText)
+	conv := LoadConvState(db, sessionID)
+	listed, recent, foreignList := LastListedFull(db, sessionID)
+	intentText := normText
+	excludeTopic := ""
+	rewritten := false
+	preReply, preTrace := "", ""
 	supersedeID := ""
-	if rest, ok := SplitCorrection(userText); ok {
-		intentText = rest
-		if cmd, oldID := RetargetLastProposal(db, sessionID, in.Who.UserID, data, rest); cmd != "" && !guest {
-			intentText, supersedeID = cmd, oldID
+	// r7：「不对，我说的是 B」只给了站名、上一张卡是待确认的删除/移动 → 按同样的操作换成 B，旧卡作废
+	r7Rest, r7Split := SplitCorrection(normText)
+	r7Cmd := ""
+	if r7Split && !guest {
+		if cmd, oldID := RetargetLastProposal(db, sessionID, in.Who.UserID, data, r7Rest); cmd != "" {
+			r7Cmd, supersedeID = cmd, oldID
 		}
 	}
-	listed, recent, foreignList := LastListedFull(db, sessionID)
+	if r7Cmd != "" {
+		intentText, rewritten = r7Cmd, true
+	} else if IsContinue(normText) {
+		if conv.Pending != "" {
+			intentText, rewritten = conv.Pending, true
+		} else {
+			preReply, preTrace = "上一条已经答完了。想接着聊哪部分？可以直接说，比如「第一个是做什么的」「再列一下视频网站」。", "pre:continue"
+		}
+	} else if c, ok := ParseCorrection(normText); ok {
+		if c.Bare {
+			preReply, preTrace = "好，哪里不对？告诉我你要的是什么（比如「我是说音乐网站」），我按新的说法重新来。面板没有改动。", "pre:correction"
+		} else {
+			intentText, excludeTopic = c.Rewrite(conv.LastIntent)
+			rewritten = true
+		}
+	} else if r7Split {
+		// r7：「算了，删除 A」——去掉纠正开头，后半句当作新的请求
+		intentText, rewritten = r7Rest, true
+	}
+	if key, rest, ok := ParseTopicReturn(intentText); ok {
+		if l := conv.TopicLists[key]; len(l) > 0 {
+			listed, recent = l, l
+		}
+		if rest == "" {
+			rest = "有哪些" + key + "网站"
+		}
+		intentText, rewritten = rest, true
+	}
+	// 「刚才那个」：上一条回答没提到站时，往回看 4 条里最近只提到一个站的那条（v3.5 #16）
+	if len(recent) == 0 && len(conv.LastSingle) == 1 {
+		recent = conv.LastSingle
+	}
 	workText, refs, refAmb := ResolveRefsCtx(intentText, listed, recent)
+	// v3.5 #34：英文指代（the second one / the last one / it）
+	if len(refs) == 0 {
+		if w2, r2, amb2 := ResolveEnglishRefs(workText, listed, recent); len(r2) > 0 {
+			workText, refs, refAmb = w2, r2, false
+		} else if amb2 {
+			refAmb = true
+		}
+	}
+	// v3.5 #12：用户没表达写意图（只说站名、问问题）时，模型拿不到 propose_changes；服务端直出的写操作不受影响
+	writeIntent := HasWriteIntent(intentText) || conv.PendingDup != nil || conv.PendingAdd != nil
 	tools := ToolDefs(guest)
 	allowed := map[string]bool{}
 	for _, t := range tools {
 		allowed[t.Function.Name] = true
 	}
-	tc := &ToolCtx{Ctx: ctx, DB: db, UserID: in.Who.UserID, Guest: guest, SessionID: sessionID, Data: data,
-		Search: NewSiteSearch(ctx, db, in.Who.UserID, in.Base, data), Seen: map[int]SiteRef{}, Allowed: allowed, UserText: workText,
+	modelTools := tools
+	maxSteps := MaxSteps
+	if fast {
+		// v3.6（提速）：交给模型的工具精简成 补查 / 联网 / 抓网页 / 出卡 / 记偏好（allowed 仍是全集，服务端直出要用）
+		modelTools = FastToolDefs(guest)
+		maxSteps = FastMaxSteps
+	}
+	modelAllowed := allowed
+	if !writeIntent {
+		// v3.5 #12：没写动词 → 模型拿不到出卡工具（单次调用模式同样适用）
+		modelTools = withoutTool(modelTools, "propose_changes")
+		modelAllowed = map[string]bool{}
+		for k, v := range allowed {
+			if k != "propose_changes" {
+				modelAllowed[k] = v
+			}
+		}
+	}
+	tc := &ToolCtx{Ctx: bctx, DB: db, UserID: in.Who.UserID, Guest: guest, SessionID: sessionID, Data: data,
+		Search: NewSiteSearch(bctx, db, in.Who.UserID, in.Base, data), Seen: map[int]SiteRef{}, Allowed: allowed, UserText: workText,
 		NewsProxy: in.Chat.NewsProxy}
 	tc.Search.EmbedTimeout = EmbedTimeoutTurn
 	for _, r := range refs {
@@ -380,24 +458,30 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 	ns := data.NavStats()
 	pgs := make([]PromptGroup, len(data.Groups))
 	for i, g := range data.Groups {
-		pgs[i] = PromptGroup{Title: g.Title, Count: data.CountInGroup(g.ID), Webpage: g.GroupType == "webpage"}
+		pgs[i] = PromptGroup{ID: g.ID, Title: g.Title, Count: data.CountInGroup(g.ID), Webpage: g.GroupType == "webpage"}
 	}
 	messages := []ChatMsg{{Role: "system", Content: BuildSystemPrompt(PromptInput{Guest: guest, Today: todayCN(), Prefs: prefs,
-		Total: ns.Sites, GroupCount: ns.Groups, Bookmarks: ns.Bookmarks, Groups: pgs})}}
+		Total: ns.Sites, GroupCount: ns.Groups, Bookmarks: ns.Bookmarks, Groups: pgs, Fast: fast})}}
 	messages = append(messages, history...)
 	modelUser := userText
+	if rewritten {
+		modelUser = intentText + "\n（系统：用户原话是「" + userText + "」，服务端已按上下文把它理解为上面这句（纠正/继续/回到之前的话题），按这句回答。）"
+	}
 	if hint := RefHint(refs, refAmb, listed); hint != "" {
 		modelUser += "\n" + hint
 	} else if foreignList {
+		// r7：上一轮列的是新闻/联网结果，「第二个」不是面板站，不能删改面板
 		if hint := ForeignRefHint(intentText); hint != "" {
 			modelUser += "\n" + hint
 		}
 	}
-	if notes := LongAskPrefetch(tc, intentText); len(notes) > 0 {
+	if !writeIntent && !guest {
+		modelUser += "\n（系统：用户这句话没有要求修改面板，只回答问题，不要提议移动、删除或添加。）"
+	}
+	if notes := LongAskPrefetch(tc, userText); len(notes) > 0 {
 		modelUser += "\n（系统：" + strings.Join(notes, "；") + "）"
 	}
-	messages = append(messages, ChatMsg{Role: "user", Content: modelUser})
-	turnStart := len(messages) - 1 // 本轮用户消息的位置（重试时精简上下文用）
+	turnStart := len(messages) // 本轮用户消息的位置（重试时精简上下文用）
 	emit("session", J{"sessionId": sessionID})
 
 	var trace []TraceEntry
@@ -405,17 +489,83 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 	errMsg := ""
 	direct := false
 	var used []string
-
-	// 「第一个是做什么的」：指代解析成单个站、站有描述 → 直接回答（v3.4）
-	if r, ok := AnswerWhatIs(workText, refs, data); ok {
+	metaTopic := ""
+	var pendDup *PendingDup
+	var pendAdd *PendingAdd
+	usedFallback := false
+	multiPrefix, multiRest := "", ""
+	finish := func(name, r string) {
 		reply = r
-		trace = append(trace, TraceEntry{Name: "pre:what_is", OK: true})
+		trace = append(trace, TraceEntry{Name: name, OK: true})
 		direct = true
-		emit("delta", J{"text": reply})
+		emit("delta", J{"text": r})
+	}
+	if preReply != "" {
+		finish(preTrace, preReply)
+	}
+	if !direct && IsStopOnly(normText) {
+		finish("pre:stop", "好，先停在这里。面板没有改动，你想好了再告诉我下一步。")
+	}
+	// v3.5 #34：「好的确认」「确定」：文字确认不执行任何改动，提示去点卡片按钮；绝不拿这句话去搜索
+	if !direct && IsConfirmPhrase(normText) {
+		finish("pre:confirm_text", ConfirmPhraseReply(!guest && PendingProposalOf(db, conv, in.Who.UserID)))
+	}
+	// 「好」「嗯」「可以」：没上下文时不掉进模型；「好」不等于确认执行（写操作只能点确认卡）
+	if !direct && conv.PendingDup == nil && conv.PendingAdd == nil && IsShortAffirm(normText) && !IsContinue(normText) {
+		finish("pre:short_affirm", "好。提醒一句：要改面板得点确认卡上的确认，我才执行；你也可以直接说下一步，比如「帮我整理」或「健康报告」。")
+	}
+	// 上一轮在等用户选择（网址已收藏 / 没说分组）
+	if !direct && (conv.PendingDup != nil || conv.PendingAdd != nil) {
+		if r, ok := RunPendingFollowUp(tc, intentText, conv); ok {
+			emit("progress", J{"text": toolLabel("propose_changes"), "tool": "propose_changes"})
+			finish("pre:pending_choice", r.Reply)
+		}
+	}
+	// 「刚才那个删掉」但上一轮提到了好几个：列出候选，不交给模型猜
+	if !direct && refAmb && len(refs) == 0 && HasWriteIntent(intentText) && len(recent) > 1 {
+		finish("pre:ref_ambiguous", AmbiguousRefReply(recent))
+	}
+	if !direct && IsUselessDeleteIntent(intentText) {
+		finish("pre:useless", UselessDeleteReply(data))
+	}
+	if !direct && IsFunIntent(intentText) {
+		finish("pre:fun", FunList(data, guest))
+	}
+	// 单站添加：「添加 NAME URL 到 GROUP」（网址已收藏/没说分组时先问）
+	if !direct {
+		if r, ok := RunDirectAddOne(tc, workText); ok {
+			emit("progress", J{"text": toolLabel("propose_changes"), "tool": "propose_changes"})
+			pendDup, pendAdd = r.PendingDup, r.PendingAdd
+			finish("pre:direct_add_one", r.Reply)
+		}
+	}
+	// 补描述 / 改描述
+	if !direct {
+		if r, ok := RunDirectDescribe(tc, workText); ok {
+			emit("progress", J{"text": toolLabel("propose_changes"), "tool": "propose_changes"})
+			finish("pre:direct_describe", r)
+		}
+	}
+	if !direct {
+		if r, ok := RecommendFromList(data, intentText, listed); ok {
+			finish("pre:recommend", r)
+		}
 	}
 
-	// 「帮我整理」「都弄」：服务端算好候选改动直接出确认卡，0 次模型调用（QA r2 #1：原来 2/2 超时、从不出卡）
-	if !direct && (IsOrganizeIntent(intentText) || IsDoAllIntent(intentText)) {
+	// 「第一个是做什么的」：指代解析成单个站、站有描述 → 直接回答（v3.4）
+	if !direct {
+		if r, ok := AnswerWhatIs(workText, refs, data); ok {
+			finish("pre:what_is", r)
+		} else if len(refs) == 1 && IsEnglishWhatIs(workText) {
+			// v3.5 #34：「what about the second one?」用库里存的信息直接回答
+			if it, ok := data.ItemByID[refs[0].ID]; ok {
+				finish("pre:what_is_en", siteAnswer(data, it))
+			}
+		}
+	}
+
+	// 「帮我整理」「都弄」「太乱了」：服务端算好候选改动直接出确认卡，0 次模型调用（QA r2 #1；v3.5 #19）
+	if !direct && (IsOrganizeIntent(intentText) || IsDoAllIntent(intentText) || IsMessyIntent(intentText)) {
 		emit("progress", J{"text": toolLabel("propose_changes"), "tool": "propose_changes"})
 		t0 := time.Now()
 		reply = RunOrganize(tc)
@@ -442,7 +592,7 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 			emit("delta", J{"text": reply})
 		}
 	}
-	// 「删除 X」「把 X 移到 Y」：站名、分组名唯一对上时服务端直接出卡，0 次模型调用（QA r4 D-9a）
+	// 「删除 X」「把 X 移到 Y」「刚才那个删掉」：站名、分组名唯一对上时服务端直接出卡，0 次模型调用（QA r4 D-9a；v3.5 #16）
 	if !direct {
 		if r, ok := RunDirectWrite(tc, workText); ok {
 			emit("progress", J{"text": toolLabel("propose_changes"), "tool": "propose_changes"})
@@ -458,12 +608,15 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 			emit("delta", J{"text": reply})
 		}
 	}
-	// 「我的面板有几个站」：统一口径直出，只列真实存在的分组（QA r4 D3）
-	if !direct && IsCountOnly(intentText) {
-		reply = RenderCount(data, guest)
-		trace = append(trace, TraceEntry{Name: "pre:count", OK: true})
-		direct = true
-		emit("delta", J{"text": reply})
+	// v3.6（提速）：「把 X 移到 Y」X 对不上唯一的站 → 列近似候选问用户 / 直说没有（不交给模型去猜）
+	if !direct && !guest && allowed["propose_changes"] {
+		if r, ok := DirectMoveAsk(data, workText); ok {
+			finish("pre:move_ask", r)
+		}
+	}
+	// 「我的面板有几个站」：统一口径直出，只列真实存在的分组（QA r4 D3）；v3.6：繁体/错别字先归一化
+	if !direct && (IsCountOnly(intentText) || IsCountOnly(NormalizeIntentText(intentText))) {
+		finish("pre:count", RenderCount(data, guest))
 	}
 
 	// 「检测死链 / 哪些站打不开」：服务端直出完整报告，0 次模型调用（QA r3 #1：模型只列 4 个就写“等”）
@@ -475,35 +628,114 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 		trace = append(trace, TraceEntry{Name: "pre:check_links", Args: "{}", OK: okv, Ms: time.Since(t0).Milliseconds()})
 		if okv && tc.LinkReport != nil {
 			reply = tc.LinkReport.Text
-			direct = true
-			emit("delta", J{"text": reply})
+		} else {
+			reply = "这次链接检测没跑完（" + strings.TrimSpace(str(result["error"])) + "）。后台管家每 30 分钟会接着检测，稍后再说「检测死链」看结果。"
+		}
+		direct = true
+		emit("delta", J{"text": reply})
+	}
+
+	// 「健康报告」：纯服务端（v3.5 #4：不论模型快慢，几百毫秒内出结果）
+	if !direct && IsHealthIntent(intentText) {
+		if guest {
+			finish("pre:health", "访客看不到面板体检结果，登录后再试。")
+		} else {
+			finish("pre:health", HealthReport(db, in.Who.UserID, data))
 		}
 	}
 
-	if !direct && IsStopOrCorrection(intentText) {
-		reply = "好，先停在这里。面板没有改动，你想好了再告诉我下一步。"
-		direct = true
-		emit("delta", J{"text": reply})
-	}
-	if !direct && IsShortAffirm(intentText) {
-		reply = "好。提醒一句：要改面板得点确认卡上的确认，我才执行；你也可以直接说下一步，比如「帮我整理」或「健康报告」。"
-		direct = true
-		emit("delta", J{"text": reply})
-	}
-	if !direct && !guest && IsHealthIntent(intentText) {
-		h := data.ComputeHealth()
-		reply = fmt.Sprintf("健康报告：共 %d 个站、%d 个分组。缺描述 %d 个，缺图标 %d 个，重复网址 %d 组。", h.NavTotal, data.NavStats().Groups, len(h.NoDescription), len(h.NoIcon), len(h.DuplicateGroups))
-		direct = true
-		emit("delta", J{"text": reply})
+	// 多意图连写（v3.5 #14）：能服务端回答的几段直接答，剩下的交给模型（同一轮预算内）；部分回答也算
+	if !direct && !reWriteIntent.MatchString(intentText) {
+		if parts := SplitIntents(intentText); len(parts) >= 2 {
+			answered, rest, key := AnswerMulti(tc, parts)
+			n := len(answered)
+			if n >= 2 || (n >= 1 && reMultiConnective.MatchString(intentText)) {
+				trace = append(trace, TraceEntry{Name: "pre:multi", Args: fmt.Sprintf("%d/%d", n, len(parts)), OK: true})
+				if key != "" {
+					metaTopic = key
+				}
+				head := strings.Join(answered, "\n\n")
+				if len(rest) == 0 {
+					finish("pre:multi_all", head)
+				} else {
+					reply = head + "\n\n"
+					emit("delta", J{"text": reply})
+					multiPrefix = reply
+					multiRest = strings.Join(rest, "；")
+					modelUser = multiRest + "\n（系统：用户这句话里的其他部分服务端已经回答了，你只回答这部分：" + multiRest + "）"
+				}
+			}
+		}
 	}
 
+	// v3.6（提速）：「X 分组有几个站」→ 只答数量；「X 分组有哪些」分组名错一个字唯一近似时列出并说明按哪个理解、
+	// 多个接近时问。排在 v3.5 的 GroupListDirect 前面（它不区分“几个/哪些”、也不说明近似），对不上的再交给它。
+	if !direct && multiPrefix == "" && len(refs) == 0 && !refAmb && !(foreignList && refWords(intentText)) {
+		for _, f := range []struct {
+			name string
+			fn   func(*PanelData, string) (string, bool)
+		}{{"pre:group_count", DirectGroupCount}, {"pre:group_list", DirectGroupList}} {
+			if r, ok := f.fn(data, intentText); ok {
+				finish(f.name, r)
+				break
+			}
+		}
+	}
+	// 「shipin 分组有哪些网站」「視頻分组里有什么」：分组名（含拼音/繁简/同义）唯一对上 → 列出该组（v3.5 #11）
+	if !direct && multiPrefix == "" {
+		if r, ok := GroupListDirect(data, intentText); ok {
+			finish("pre:group_list", r)
+		}
+	}
+	// 「Photopea 是啥」：收藏里有、有描述 → 直接用描述回答（v3.5 #21）
+	if !direct && multiPrefix == "" {
+		if r, _, ok := AnswerWhatIsName(data, workText); ok {
+			finish("pre:what_is_name", r)
+		}
+	}
+	// 只说站名（「哔哩哔哩」）：回答在哪、是什么，绝不出写操作卡（v3.5 #12）
+	if !direct && multiPrefix == "" {
+		if r, ok := AnswerBareName(data, workText); ok {
+			finish("pre:bare_name", r)
+		}
+	}
+
+	// v3.6（提速）：按名字找站（「打开 X」「X 的网址」「X 在哪个分组」）—— 排在 v3.5 的站名直出之后；
+	// 有指代或上一轮是新闻/联网结果时不走这里，保留 r7 的保护。
+	if !direct && multiPrefix == "" && len(refs) == 0 && !refAmb && !(foreignList && refWords(intentText)) {
+		for _, f := range []struct {
+			name string
+			fn   func(*PanelData, string) (string, bool)
+		}{{"pre:find_site", DirectFindSite}} {
+			if r, ok := f.fn(data, intentText); ok {
+				finish(f.name, r)
+				break
+			}
+		}
+	}
+
+	messages = append(messages, ChatMsg{Role: "user", Content: modelUser})
+
 	// 意图预取：列举类、新闻类问题服务端先查，省掉模型“决定调工具”那一轮
-	if intent := DetectIntent(intentText); intent != nil && !direct {
+	var intent *Intent
+	enList := false
+	if !direct && multiPrefix == "" {
+		// v3.5 #34：英文列举（list my AI tools / show my video sites）
+		if key, ok := EnglishListTopic(intentText); ok {
+			intent, enList = &Intent{Kind: "list", Topic: key}, true
+		} else {
+			intent = DetectIntent(intentText)
+		}
+	}
+	if intent != nil && !direct {
 		name := "web_search"
 		args := J{"query": intent.Query, "news": true}
 		if intent.Kind == "list" {
 			name = "list_by_topic"
 			args = J{"topic": intent.Topic}
+			if tp := TopicOf(intent.Topic); tp != nil {
+				metaTopic = tp.Key
+			}
 		}
 		if allowed[name] {
 			emit("progress", J{"text": toolLabel(name), "tool": name})
@@ -513,9 +745,13 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 			okv, _ := result["ok"].(bool)
 			trace = append(trace, TraceEntry{Name: "pre:" + name, Args: argStr, OK: okv, Ms: time.Since(t0).Milliseconds()})
 			wantsAll := reWantsAll.MatchString(intentText)
-			simple := IsSimpleList(intentText)
+			simple := IsSimpleList(intentText) || enList
 			sites, _ := result["sites"].([]TopicRow)
 			maybe, _ := result["maybe"].([]TopicRow)
+			if excludeTopic != "" {
+				sites = excludeTopicRows(sites, excludeTopic, metaTopic)
+				maybe = excludeTopicRows(maybe, excludeTopic, metaTopic)
+			}
 			if intent.Kind == "list" && okv && len(sites) > 0 && (wantsAll || simple) {
 				// 确定的全列；“可能”的只挂语义明显接近、且不属于别的类的，最多 3 个
 				reply = RenderList(intent.Topic, sites, PickMaybe(intent.Topic, sites, maybe))
@@ -528,23 +764,7 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 				emit("delta", J{"text": reply})
 			} else if intent.Kind == "news" {
 				// 新闻一律服务端直出：0 次模型调用，链接完整不会被截断
-				rows, _ := result["untrusted"].([]NewsRow)
-				if !okv || len(rows) == 0 {
-					q := NewsQuery(intentText)
-					if q == "" {
-						q = "要闻"
-					}
-					if af, _ := result["allFailed"].(bool); af {
-						srcs, _ := result["sources"].([]SourceStat)
-						reply = NewsUnreachableMsg(srcs, guest)
-					} else if errStr := str(result["error"]); strings.Contains(errStr, "搜过") {
-						reply = "这一轮已经查过两次了，稍后再问一次。"
-					} else {
-						reply = fmt.Sprintf("最近 3 天没找到和「%s」相关的新闻（新闻源是通的）。可以问“今天有什么新闻”看看要闻。", q)
-					}
-				} else {
-					reply = RenderNews(intentText, rows)
-				}
+				reply = newsReply(result, intentText, guest)
 				direct = true
 				emit("delta", J{"text": reply})
 			} else {
@@ -554,6 +774,16 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 					ChatMsg{Role: "tool", ToolCallID: id, Name: name, Content: runeSlice(toJSON(result), ToolResultRunes)})
 			}
 		}
+	}
+
+	// v3.6（提速）：服务端预选候选站（检索前 12 + 上一轮列出的站），写进本轮用户消息，模型一次答完
+	if fast && !direct {
+		pre := PreselectSites(tc, workText, listed, recent, refs)
+		for _, sr := range pre.All() {
+			tc.see(sr)
+		}
+		messages[turnStart].Content += "\n" + CandidateBlock(pre, data, len(data.Items))
+		trace = append(trace, TraceEntry{Name: "pre:preselect", Args: fmt.Sprintf("prev=%d hits=%d", len(pre.Prev), len(pre.Hits)), OK: true})
 	}
 
 	onDelta := func(t string) { emit("delta", J{"text": t}) }
@@ -573,59 +803,96 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 	retried := false
 	busyRetried := false
 	truncated := false
-	callModel := func(req ChatRequest) (*ChatResult, error) {
+	// v3.6（提速）：主模型失败（429/5xx/超时/连续两次空回）时，provider=workers-ai 才换同账号的 Gemma 兜底一次；
+	// 家里网关等其它 provider 沿用原来的“精简重试 / 忙时重试”。
+	fbCfg, fbOK := FallbackConfig(in.Chat)
+	fbUsed := false
+	left := func() time.Duration { return hardStop - time.Since(started) }
+	// attempt 调一次模型；超时但已经输出了一部分文字 → 当作结果保留（partial=true）
+	attempt := func(cfg AIConfig, req ChatRequest) (*ChatResult, bool, error) {
 		req.Timeout = callTimeout()
 		req.IdleTimeout = ModelIdleTimeout
 		g := NewStreamGuard(onDelta)
-		res, err := Chat(ctx, in.Chat, req, g.Write)
+		res, err := Chat(bctx, cfg, req, g.Write)
 		g.Flush()
-		if te, isTO := IsTimeout(err); isTO {
-			if te.Partial != nil {
-				part := te.Partial.Content
-				if k := markerIndex(part); k >= 0 {
-					part = part[:k]
-				}
-				if strings.TrimSpace(part) != "" {
-					truncated = true
-					return &ChatResult{Content: part, FinishReason: "timeout"}, nil
+		if te, isTO := IsTimeout(err); isTO && te.Partial != nil {
+			part := te.Partial.Content
+			if k := markerIndex(part); k >= 0 {
+				part = part[:k]
+			}
+			if strings.TrimSpace(part) != "" {
+				truncated = true
+				return &ChatResult{Content: part, FinishReason: "timeout"}, true, nil
+			}
+		}
+		return res, false, err
+	}
+	callModel := func(req ChatRequest) (*ChatResult, error) {
+		res, partial, err := attempt(in.Chat, req)
+		if partial {
+			return res, nil
+		}
+		// 空回（没文字也没工具调用）= 失败：同模型再要一次（GLM/Gemma 偶发）
+		if err == nil && IsEmptyResult(res) {
+			if ctx.Err() == nil && left() >= EmptyRetryMinLeft {
+				used = append(used, "model:empty-retry")
+				res, partial, err = attempt(in.Chat, req)
+				if partial {
+					return res, nil
 				}
 			}
-			if !retried && ctx.Err() == nil && hardStop-time.Since(started) >= RetryMinLeft {
+			if err == nil && IsEmptyResult(res) {
+				err = ErrEmptyReply
+			}
+		}
+		_, isTO := IsTimeout(err)
+		if err != nil && fbOK && !fbUsed && (isTO || IsBusyErr(err) || errors.Is(err, ErrEmptyReply)) && ctx.Err() == nil && left() >= FallbackMinLeft {
+			// workers-ai：换 Gemma 兜底一次（超时的话顺便精简上下文）
+			fbUsed = true
+			used = append(used, "model:fallback-gemma")
+			emit("progress", J{"text": "主模型这会儿不顺，换备用模型再试一次"})
+			if isTO {
+				req.Messages = compactForRetry(req.Messages, turnStart)
+			}
+			res, partial, err = attempt(fbCfg, req)
+			if partial {
+				return res, nil
+			}
+			if err == nil && IsEmptyResult(res) {
+				err = ErrEmptyReply
+			}
+		} else if err != nil && !fbOK {
+			if _, isTO := IsTimeout(err); isTO && !retried && ctx.Err() == nil && bctx.Err() == nil && left() >= RetryMinLeft {
 				retried = true
 				used = append(used, "model:retry")
 				emit("progress", J{"text": "模型有点慢，精简后再试一次"})
 				req.Messages = compactForRetry(req.Messages, turnStart)
-				req.Timeout = callTimeout()
-				g = NewStreamGuard(onDelta)
-				res, err = Chat(ctx, in.Chat, req, g.Write)
-				g.Flush()
-				if te2, ok := IsTimeout(err); ok && te2.Partial != nil && strings.TrimSpace(te2.Partial.Content) != "" && markerIndex(te2.Partial.Content) < 0 {
-					truncated = true
-					return &ChatResult{Content: te2.Partial.Content, FinishReason: "timeout"}, nil
+				res, partial, err = attempt(in.Chat, req)
+				if partial {
+					return res, nil
 				}
 			}
-		}
-		// v3.4：模型服务 429 / 5xx（Workers AI “太忙”）→ 短暂等待后重试一次
-		if err != nil && IsBusyErr(err) && !busyRetried && ctx.Err() == nil && hardStop-time.Since(started) >= RetryBusyMinLeft {
-			busyRetried = true
-			used = append(used, "model:busy-retry")
-			emit("progress", J{"text": "模型服务有点忙，稍等重试一次"})
-			if sleepCtx(ctx, RetryBackoff) {
-				req.Timeout = callTimeout()
-				g = NewStreamGuard(onDelta)
-				res, err = Chat(ctx, in.Chat, req, g.Write)
-				g.Flush()
-				if te, isTO := IsTimeout(err); isTO && te.Partial != nil && strings.TrimSpace(te.Partial.Content) != "" && markerIndex(te.Partial.Content) < 0 {
-					truncated = true
-					return &ChatResult{Content: te.Partial.Content, FinishReason: "timeout"}, nil
+			// v3.4：模型服务 429 / 5xx（Workers AI “太忙”）→ 短暂等待后重试一次
+			if err != nil && IsBusyErr(err) && !busyRetried && ctx.Err() == nil && bctx.Err() == nil && left() >= RetryBusyMinLeft {
+				busyRetried = true
+				used = append(used, "model:busy-retry")
+				emit("progress", J{"text": "模型服务有点忙，稍等重试一次"})
+				if sleepCtx(bctx, RetryBackoff) {
+					res, partial, err = attempt(in.Chat, req)
+					if partial {
+						return res, nil
+					}
 				}
+			}
+			if err == nil && IsEmptyResult(res) {
+				err = ErrEmptyReply
 			}
 		}
 		if err != nil {
 			return nil, err
 		}
 		if len(res.ToolCalls) == 0 && markerIndex(res.Content) >= 0 {
-			calls, rest := ParseTextToolCalls(res.Content, allowed)
+			calls, rest := ParseTextToolCalls(res.Content, modelAllowed)
 			if len(req.Tools) == 0 {
 				calls = nil // 收尾轮不给工具，解析出来也不执行
 			}
@@ -635,23 +902,31 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 		return res, nil
 	}
 	func() {
-		for step := 0; step < MaxSteps && !direct; step++ {
+		for step := 0; step < maxSteps && !direct; step++ {
 			if ctx.Err() != nil {
 				return // 用户点了停止 / 连接断开：不再调模型和工具
 			}
-			if time.Since(started) > hardStop {
+			if bctx.Err() != nil || time.Since(started) > hardStop {
 				errMsg = "这次处理太久了，先停在这里"
 				return
 			}
 			overBudget := time.Since(started) > budget
 			// 第二步起剩余时间不够“工具 + 再答一次”，这一步就直接收尾
-			last := step == MaxSteps-1 || overBudget || (step > 0 && hardStop-time.Since(started) < FinalReserve)
+			last := step == maxSteps-1 || overBudget || (step > 0 && hardStop-time.Since(started) < FinalReserve)
+			// v3.6 单次调用模式的收尾轮：用户要改面板（有写动词）、这一轮还没出卡时，只给 propose_changes（查完再出卡，不多一轮）
+			finalCard := fast && last && step > 0 && writeIntent && !guest && allowed["propose_changes"] && tc.Proposal == nil && !tc.TaintBlocked && reWriteVerbs.MatchString(workText)
 			if last && step > 0 {
-				messages = append(messages, ChatMsg{Role: "user", Content: "（系统：时间不多了，请用已经查到的信息直接回答用户，不要再调用工具。）"})
+				if finalCard {
+					messages = append(messages, ChatMsg{Role: "user", Content: "（系统：请用已经查到的信息直接回答用户；要修改面板就现在调用 propose_changes，不要调用其它工具。）"})
+				} else {
+					messages = append(messages, ChatMsg{Role: "user", Content: "（系统：时间不多了，请用已经查到的信息直接回答用户，不要再调用工具。）"})
+				}
 			}
 			req := ChatRequest{Messages: messages}
 			if !last {
-				req.Tools = tools
+				req.Tools = modelTools
+			} else if finalCard {
+				req.Tools = onlyTool(tools, "propose_changes")
 			}
 			used = append(used, "model")
 			res, err := callModel(req)
@@ -661,7 +936,7 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 			}
 			if len(res.ToolCalls) == 0 {
 				reply += res.Content
-				if strings.TrimSpace(reply) == "" && !last && time.Since(started) < hardStop {
+				if !fast && strings.TrimSpace(reply) == "" && !last && time.Since(started) < hardStop {
 					// 模型偶尔空回（Workers AI 已知问题），不带工具再要一次答案
 					messages = append(messages, ChatMsg{Role: "user", Content: "（系统：请根据以上信息直接回答用户，不要输出工具调用。）"})
 					used = append(used, "model")
@@ -685,9 +960,19 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 				if ctx.Err() != nil {
 					return // 停止：工具之间也检查，剩下的工具不再跑
 				}
+				if bctx.Err() != nil {
+					errMsg = "这次处理太久了，先停在这里"
+					return
+				}
 				emit("progress", J{"text": toolLabel(call.Function.Name), "tool": call.Function.Name})
 				t0 := time.Now()
-				result := RunTool(tc, call.Function.Name, call.Function.Arguments)
+				var result J
+				if call.Function.Name == "propose_changes" && !writeIntent {
+					// v3.5 #12：用户没要求修改，模型自作主张的写操作一律不出卡（注册层已不给，这里再挡一次）
+					result = failJ("用户这句话没有要求修改面板，不要提议修改；只回答问题。")
+				} else {
+					result = RunTool(tc, call.Function.Name, call.Function.Arguments)
+				}
 				okv, _ := result["ok"].(bool)
 				trace = append(trace, TraceEntry{Name: call.Function.Name, Args: runeSlice(call.Function.Arguments, 500), OK: okv, Ms: time.Since(t0).Milliseconds()})
 				messages = append(messages, ChatMsg{Role: "tool", ToolCallID: call.ID, Name: call.Function.Name, Content: runeSlice(toJSON(result), ToolResultRunes)})
@@ -695,19 +980,30 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 		}
 	}()
 
+	// v3.6（提速）：收尾轮模型只调了 propose_changes、没写一个字 → 服务端按卡片内容补一句
+	if !direct && tc.Proposal != nil && strings.TrimSpace(strings.TrimPrefix(reply, multiPrefix)) == "" {
+		var lines []string
+		for _, c := range tc.Proposal.Changes {
+			lines = append(lines, "- "+DescribeChange(c))
+		}
+		add := "确认卡在下面，可以逐条取消，点确认才会执行：\n\n" + strings.Join(lines, "\n")
+		reply += add
+		emit("delta", J{"text": add})
+	}
+
 	// 幻觉确认卡（QA r2 #4）：回答说“确认卡已展示”，这一轮却没有生成提议。剩余时间够就只给 propose_changes 再要一次；
 	// 还是没有就删掉那句话并更正，绝不让用户以为有卡。
 	// 让用户“回一句确认删除”/“没法弹出确认卡”同样按幻觉确认卡处理：写操作只能走确认卡（QA r4 D-9a）
 	stopped := ctx.Err() != nil && !direct
 	textConfirm := !direct && AsksTextConfirm(reply)
 	if !stopped && tc.Proposal == nil && (ClaimsCard(reply) || textConfirm) {
-		if !guest && allowed["propose_changes"] && !tc.TaintBlocked && ctx.Err() == nil && hardStop-time.Since(started) >= RetryMinLeft {
+		if !guest && writeIntent && allowed["propose_changes"] && !tc.TaintBlocked && bctx.Err() == nil && hardStop-time.Since(started) >= RetryMinLeft {
 			used = append(used, "model:card-retry")
 			emit("progress", J{"text": toolLabel("propose_changes"), "tool": "propose_changes"})
 			fixMsgs := append(append([]ChatMsg{}, messages...),
 				ChatMsg{Role: "assistant", Content: reply},
 				ChatMsg{Role: "user", Content: "（系统：这一轮没有调用 propose_changes，用户看不到任何确认卡；也绝不能让用户用文字回复“确认”来执行，文字确认不会生效。如果确实要修改面板，现在调用 propose_changes（目标分组同时写 group_id 和 group_name）；否则不要调用任何工具。）"})
-			res, err := Chat(ctx, in.Chat, ChatRequest{Messages: fixMsgs, Tools: onlyTool(tools, "propose_changes"), Timeout: callTimeout(), IdleTimeout: ModelIdleTimeout}, nil)
+			res, err := Chat(bctx, in.Chat, ChatRequest{Messages: fixMsgs, Tools: onlyTool(tools, "propose_changes"), Timeout: callTimeout(), IdleTimeout: ModelIdleTimeout}, nil)
 			if err == nil {
 				calls := res.ToolCalls
 				if len(calls) == 0 && markerIndex(res.Content) >= 0 {
@@ -769,6 +1065,24 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 		trace = append(trace, TraceEntry{Name: "fallback", OK: true})
 		emit("delta", J{"text": reply})
 		errMsg = ""
+		usedFallback = true
+	}
+	// 多意图：服务端答完的部分已经发出，模型那部分没给任何内容 → 对剩下的部分也给确定性兜底
+	if !stopped && !direct && multiPrefix != "" && strings.TrimSpace(strings.TrimPrefix(reply, multiPrefix)) == "" && errMsg != "" {
+		fb := DeterministicFallback(tc, multiRest, errMsg)
+		reply = multiPrefix + fb
+		trace = append(trace, TraceEntry{Name: "fallback:multi", OK: true})
+		emit("delta", J{"text": fb})
+		errMsg = ""
+		usedFallback = true
+	}
+	// v3.5 #15：没答完（超时截断 / 兜底 / 出错）→ 记下这一轮的问题，「继续」按它重跑
+	pending := ""
+	if !stopped && !direct && (truncated || usedFallback || errMsg != "") {
+		pending = intentText
+		if multiRest != "" {
+			pending = multiRest
+		}
 	}
 
 	reply = TidyReply(reNoteMark.ReplaceAllString(reply, ""))
@@ -804,6 +1118,10 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 		meta.ForeignList = true
 	}
 	meta.Stopped = stopped
+	meta.Intent = runeSlice(intentText, 300)
+	meta.Topic = metaTopic
+	meta.Pending = runeSlice(pending, 300)
+	meta.PendingDup, meta.PendingAdd = pendDup, pendAdd
 	_ = SaveTurn(db, sessionID, userText, reply, meta)
 	usedTrace := append(trace, TraceEntry{Name: "_models", Args: strings.Join(used, ","), OK: errMsg == ""})
 	WriteTrace(db, actor, in.Who.UserID, sessionID, userText, usedTrace, reply, time.Since(started).Milliseconds(), errMsg)
@@ -962,6 +1280,11 @@ func (s *Service) ClaimExec(who Identity, id string, indexes []int, hasIndexes b
 			}
 		}
 		out.Executed = executed
+		// v3.5 #5：新站的标题（域名占位）/描述由服务端后台补抓，确认本身只写库、立即返回
+		if jobs := backfillJobs(executed, out.Changes); len(jobs) > 0 {
+			db, uid := s.DB, who.UserID
+			AsyncBackfill(func() { RunBackfill(db, uid, jobs) })
+		}
 		res := append([]ResultItem{}, rejRes...)
 		for _, x := range executed {
 			res = append(res, ResultItem{Index: x.Index, OK: x.OK, Error: x.Error, ItemID: x.ItemID})

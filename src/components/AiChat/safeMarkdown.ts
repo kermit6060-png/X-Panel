@@ -118,7 +118,52 @@ function renderTable(rows: string[]): string {
   return `<div class="ai-md-table"><table><thead><tr>${th}</tr></thead><tbody>${trs}</tbody></table></div>`
 }
 
-export function renderMarkdown(md: string): string {
+/**
+ * v3.5 #7/#8/#31：被截断的链接。
+ * - stripDanglingLinks：回答结束（或连接中断）后，去掉没闭合的「[文字](网址半截」「[文字](」「[文字」，只留文字；
+ *   行中间「[文字](」后面不是网址的也去掉链接语法。和服务端 CloseDanglingLinks 规则一致。
+ * - holdStreamingTail：流式过程中，最后一行里还没写完的链接 / 裸网址先不做成链接（原来「[Perplexity](https://www.per」
+ *   会被渲染成指向 https://www.per/ 的假链接，「qa-example.test」写到一半会变成 https://qa-example/）。
+ */
+export function stripDanglingLinks(md: string): string {
+  return String(md ?? '').split('\n').map((line) => {
+    let l = line.replace(/\[([^\]\n]{0,200})\]\s*[(（]\s*[^)）\s]*\s*$/, '$1').replace(/\[([^\]\n]{0,200})$/, '$1')
+    l = l.replace(/\[([^\]\n]{1,200})\]\s*[(（]\s*(?!https?:\/\/)[)）]?/gi, '$1')
+    return l
+  }).join('\n')
+}
+
+const TAIL_LINK = /\[[^\]\n]{0,200}(?:\]\s*[(（]?\s*[^)）\s]*)?$/
+const TAIL_URL = /https?:\/\/[^\s<>"'，。；、）)\]】]*$/
+
+/** 流式中：把最后一行末尾未完成的链接/网址拆出来，作为纯文本显示 */
+export function splitStreamingTail(md: string): { body: string, tail: string } {
+  const s = String(md ?? '')
+  const m = TAIL_LINK.exec(s) || TAIL_URL.exec(s)
+  if (!m || m.index === undefined)
+    return { body: s, tail: '' }
+  return { body: s.slice(0, m.index), tail: s.slice(m.index) }
+}
+
+export interface RenderOptions {
+  /** 还在流式输出：末尾没写完的链接 / 网址先按纯文本显示 */
+  streaming?: boolean
+}
+
+export function renderMarkdown(md: string, opts: RenderOptions = {}): string {
+  if (opts.streaming) {
+    const { body, tail } = splitStreamingTail(String(md ?? ''))
+    if (tail) {
+      const html = renderMarkdown(body)
+      const t = esc(tail)
+      // 接在最后一段末尾显示（不单独成段），纯文本、不可点击
+      if (html.endsWith('</p>'))
+        return `${html.slice(0, -4)}${t}</p>`
+      if (html.endsWith('</li></ul>') || html.endsWith('</li></ol>'))
+        return `${html.slice(0, -10)}${t}${html.slice(-10)}`
+      return `${html}<p>${t}</p>`
+    }
+  }
   const lines = String(md ?? '').replace(/\r\n?/g, '\n').split('\n').flatMap(unfoldInlineTable)
   const out: string[] = []
   let para: string[] = []

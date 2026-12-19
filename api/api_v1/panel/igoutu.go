@@ -45,8 +45,8 @@ const (
 )
 
 var (
-	igoutuSourceIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
-	igoutuPNGMagic   = []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
+	igoutuSourceIDRe  = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
+	igoutuPNGMagic    = []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
 	errIgoutuNotFound = errors.New("igoutu icon not found")
 )
 

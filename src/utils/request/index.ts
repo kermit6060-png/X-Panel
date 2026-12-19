@@ -187,7 +187,10 @@ function http<T = any>(
       return Promise.reject(error)
 
     syncDiscreteTheme()
-    message.error(t('common.networkError'), {
+    // v3.5：请求超时单独提示（原来没有超时，界面会一直转圈）
+    const code = (error as { code?: string })?.code
+    const timedOut = code === 'ECONNABORTED' || code === 'ETIMEDOUT'
+    message.error(timedOut ? `${t('common.networkError')}（服务器响应超时，请稍后重试）` : t('common.networkError'), {
       duration: 4000,
       closable: true,
     })

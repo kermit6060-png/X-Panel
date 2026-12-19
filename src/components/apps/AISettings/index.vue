@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { NButton, NForm, NFormItem, NInput, NSelect, useMessage } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { getValueByName, save } from '@/api/system/moduleConfig'
+import { useAuthStore } from '@/store'
 
 const { t } = useI18n()
 const ms = useMessage()
@@ -47,8 +48,13 @@ const config = ref<AIConfig>({
 
 const loading = ref(false)
 const saving = ref(false)
+const authStore = useAuthStore()
+/** v3.5 #22：AI 设置是全局配置，只有管理员能读写（后端同样校验，非管理员只拿到不含密钥的摘要） */
+const isAdmin = computed(() => authStore.userInfo?.role === 1)
 
 async function loadConfig() {
+  if (!isAdmin.value)
+    return
   loading.value = true
   try {
     const res = await getValueByName<AIConfig>('aiConfig')
@@ -78,6 +84,8 @@ async function loadConfig() {
 }
 
 async function saveConfig() {
+  if (!isAdmin.value)
+    return
   saving.value = true
   try {
     await save('aiConfig', config.value)
@@ -111,7 +119,10 @@ onMounted(() => {
 
 <template>
   <div class="sp-ai-settings">
-    <NForm label-placement="top">
+    <div v-if="!isAdmin" class="sp-ai-settings-readonly">
+      AI 设置是整个面板共用的配置，只有管理员可以查看和修改。
+    </div>
+    <NForm v-else label-placement="top">
       <NFormItem :label="$t('apps.aiSettings.provider')">
         <NSelect
           v-model:value="config.provider"

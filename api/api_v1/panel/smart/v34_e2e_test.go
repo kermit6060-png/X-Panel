@@ -388,8 +388,9 @@ func TestV34SessionsHistory(t *testing.T) {
 	}
 	e.guest = true
 	_, a = e.do("GET", "/panel/ai/sessions", nil, nil)
-	if a.Code != 0 || strings.Contains(a.Raw, "删除 Netflix") {
-		t.Errorf("guest must see no history: %s", a.Raw)
+	// v3.5 #24：访客/未登录要求登录（原来是 code 0 + 空列表）
+	if a.Code == 0 || !strings.Contains(a.Msg, "请先登录") || strings.Contains(a.Raw, "删除 Netflix") {
+		t.Errorf("guest must see no history and be asked to log in: %s", a.Raw)
 	}
 	_, a = e.do("POST", "/panel/ai/session/"+d2.SessionID+"/delete", nil, nil)
 	if a.Code == 0 {

@@ -498,7 +498,7 @@ func buildIconifySVG(set *iconifyIconSetJSON, name string) ([]byte, error) {
 			height = *h
 		}
 		if r != nil {
-			rotate = ((rotate + *r) % 4 + 4) % 4
+			rotate = ((rotate+*r)%4 + 4) % 4
 		}
 		if hf != nil && *hf {
 			hFlip = !hFlip

@@ -137,15 +137,17 @@ func getAIConfig(c *gin.Context) AIConfig {
 		Model:    "auto",
 	}
 
-	// AI 设置是面板级的：所有入口（对话/归类/描述）一律读管理员那一份，
-	// 不读当前登录用户自己的 module_config（普通用户改不了、残留的旧配置也不生效）。
+	// 从数据库读取用户配置 (moduleConfig name="aiConfig")
+	// v3.5 #22：AI 设置是面板级的，一律读管理员那一份（和 aichat.PanelConfigOwner 同一口径）。
+	// 普通用户自己 module_config 里残留的 aiConfig（v3.5 前可以保存）不再生效，避免被用来指向任意 Base URL。
 	userInfo, _ := base.GetCurrentUserInfo(c)
+	cfgUser := userInfo.ID
 	if owner := aichat.PanelConfigOwner(global.Db); owner > 0 {
-		userInfo.ID = uint(owner)
+		cfgUser = uint(owner)
 	}
-	if userInfo.ID != 0 {
+	if cfgUser != 0 {
 		mCfg := models.ModuleConfig{}
-		if cfg, err := mCfg.GetConfigByUserIdAndName(global.Db, userInfo.ID, "aiConfig"); err == nil && cfg != nil {
+		if cfg, err := mCfg.GetConfigByUserIdAndName(global.Db, cfgUser, "aiConfig"); err == nil && cfg != nil {
 			if v, ok := cfg["provider"]; ok {
 				if s, ok := v.(string); ok && s != "" {
 					config.Provider = s

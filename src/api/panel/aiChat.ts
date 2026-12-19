@@ -1,7 +1,7 @@
 import { get, post } from '@/utils/request'
 import { useAuthStore } from '@/store'
 
-export type AiChangeOp = 'add' | 'delete' | 'move' | 'edit' | 'create_group' | 'batch_fill' | 'fill_icon'
+export type AiChangeOp = 'add' | 'delete' | 'move' | 'edit' | 'create_group' | 'batch_fill'
 
 export interface AiChange {
   index: number
@@ -125,22 +125,91 @@ export function aiReportProposal(id: string, data: { cancelled?: boolean, result
   return post<null>({ url: `/panel/ai/proposal/${id}/result`, data })
 }
 
+/** v3.5 #8：流式空闲超时——这么久一个字节都没收到（服务端每 8 秒有心跳）就判定连接卡死 */
+export const STREAM_IDLE_MS = 30000
+
+/** 流式请求失败的原因：idle = 空闲超时；network = 连不上 / 中途断开；http = 非 200 */
+export class AiStreamError extends Error {
+  kind: 'idle' | 'network' | 'http'
+  /** 失败前是否已经收到过正文（delta） */
+  gotText: boolean
+  constructor(kind: 'idle' | 'network' | 'http', msg: string, gotText: boolean) {
+    super(msg)
+    this.name = 'AiStreamError'
+    this.kind = kind
+    this.gotText = gotText
+  }
+}
+
+/** v3.5 #3：只读的问题（不含写操作动词）连接失败时可以自动重试一次；写操作绝不自动重发 */
+const WRITE_WORDS = /(删|移到|移动|挪|放到|放进|加到|加入|添加|新增|收藏|改名|改成|改为|重命名|修改|编辑|整理|归类|新建|创建|补描述|清理|去重|查重|合并|置顶|确认|https?:\/\/|不想要|处理)/
+export function isReadOnlyIntent(text: string): boolean {
+  const t = String(text || '').trim()
+  return t.length > 0 && !WRITE_WORDS.test(t)
+}
+
 /** 真流式：delta 逐段到达；done 给最终结果。 */
-export async function aiChatStream(message: string, sessionId: string | null, h: AiStreamHandlers = {}, signal?: AbortSignal): Promise<AiChatResult> {
+export async function aiChatStream(message: string, sessionId: string | null, h: AiStreamHandlers = {}, signal?: AbortSignal, idleMs = STREAM_IDLE_MS): Promise<AiChatResult> {
   const token = useAuthStore().token
-  const resp = await fetch(`${apiBase()}/panel/ai/chat`, {
+  // 自己的 AbortController：外部停止 + 空闲超时都通过它取消
+  const ctrl = new AbortController()
+  let idleFired = false
+  let gotText = false
+  const onOuterAbort = () => ctrl.abort()
+  if (signal) {
+    if (signal.aborted)
+      ctrl.abort()
+    else
+      signal.addEventListener('abort', onOuterAbort, { once: true })
+  }
+  let idleTimer: ReturnType<typeof setTimeout> | undefined
+  const kick = () => {
+    clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => {
+      idleFired = true
+      ctrl.abort()
+    }, idleMs)
+  }
+  const cleanup = () => {
+    clearTimeout(idleTimer)
+    signal?.removeEventListener('abort', onOuterAbort)
+  }
+  const fail = (e: any): never => {
+    cleanup()
+    if (idleFired)
+      throw new AiStreamError('idle', `${Math.round(idleMs / 1000)} 秒没有收到任何数据`, gotText)
+    if (signal?.aborted || e?.name === 'AbortError') {
+      const err = new Error('已停止')
+      err.name = 'AbortError'
+      throw err
+    }
+    if (e instanceof AiStreamError)
+      throw e
+    throw new AiStreamError('network', e?.message || 'network error', gotText)
+  }
+  kick()
+  let resp: Response
+  try {
+    resp = await fetch(`${apiBase()}/panel/ai/chat`, {
     method: 'POST',
-    signal,
+    signal: ctrl.signal,
     headers: {
       'Content-Type': 'application/json',
       'Accept': 'text/event-stream',
       ...(token ? { Authorization: `Bearer ${token}`, token } : {}),
     },
     body: JSON.stringify({ message, sessionId }),
-  })
-  if (!resp.ok || !resp.body)
-    throw new Error(`HTTP ${resp.status}`)
+    })
+  }
+  catch (e) {
+    return fail(e)
+  }
+  if (!resp.ok || !resp.body) {
+    cleanup()
+    throw new AiStreamError('http', `HTTP ${resp.status}`, false)
+  }
   if (!(resp.headers.get('content-type') || '').includes('text/event-stream')) {
+    cleanup()
     const j: any = await resp.json().catch(() => null)
     if (j?.code === 0 && j.data)
       return j.data
@@ -181,7 +250,7 @@ export async function aiChatStream(message: string, sessionId: string | null, h:
     switch (event) {
       case 'session': h.onSession?.(data.sessionId); break
       case 'progress': h.onProgress?.(data.text || '', Boolean(data.heartbeat)); break
-      case 'delta': h.onDelta?.(data.text || ''); break
+      case 'delta': if (data.text) gotText = true; h.onDelta?.(data.text || ''); break
       case 'sites': h.onSites?.(data.sites || []); break
       case 'proposal': h.onProposal?.(data); break
       case 'proposal_cancelled': h.onProposalCancelled?.(data.id); break
@@ -190,9 +259,17 @@ export async function aiChatStream(message: string, sessionId: string | null, h:
     }
   }
   for (;;) {
-    const { done, value } = await reader.read()
+    let chunk: ReadableStreamReadResult<Uint8Array>
+    try {
+      chunk = await reader.read()
+    }
+    catch (e) {
+      return fail(e)
+    }
+    const { done, value } = chunk
     if (done)
       break
+    kick() // 收到任何字节（含心跳、注释行）都重置空闲计时
     buf += decoder.decode(value, { stream: true }).replace(/\r/g, '')
     let idx
     while ((idx = buf.indexOf('\n\n')) >= 0) {
@@ -205,11 +282,12 @@ export async function aiChatStream(message: string, sessionId: string | null, h:
   buf += decoder.decode().replace(/\r/g, '')
   if (buf.trim())
     handleChunk(buf)
+  cleanup()
   if (failure)
     throw new Error(failure)
   // result 在回调里赋值，TS 的流分析看不到，这里显式放宽类型
   const final = result as AiChatResult | null
   if (!final)
-    throw new Error('AI 无响应')
+    throw new AiStreamError('network', '连接中断（没有收到结束信号）', gotText)
   return final
 }

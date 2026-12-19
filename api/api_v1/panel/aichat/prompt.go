@@ -33,6 +33,7 @@ func toolLabel(name string) string {
 }
 
 type PromptGroup struct {
+	ID      int // 提速版：单次调用模式下把分组 id 写进提示词，模型不用再调 list_groups
 	Title   string
 	Count   int
 	Webpage bool
@@ -51,6 +52,8 @@ type PromptInput struct {
 	Bookmarks  int
 	Groups     []PromptGroup
 	Prefs      []Pref
+	// Fast 单次调用模式（提速版）：候选站由服务端预选后放进用户消息
+	Fast bool
 }
 
 func BuildSystemPrompt(p PromptInput) string {
@@ -59,6 +62,10 @@ func BuildSystemPrompt(p PromptInput) string {
 		extra := ""
 		if g.Webpage {
 			extra = "，网页收藏"
+		}
+		if p.Fast && g.ID > 0 {
+			gs = append(gs, fmt.Sprintf("%s(#%d，%d 个%s)", g.Title, g.ID, g.Count, extra))
+			continue
 		}
 		gs = append(gs, fmt.Sprintf("%s(%d%s)", g.Title, g.Count, extra))
 	}
@@ -77,6 +84,9 @@ func BuildSystemPrompt(p PromptInput) string {
 	writeRule := ""
 	if !p.Guest {
 		writeRule = "- 要修改面板（添加、删除、移动、编辑、新建分组、批量补描述）一律调用 propose_changes，用户在确认卡上点确认才会执行。没有确认结果前，不要说“已添加/已删除”。添加前先 inspect_url 看是否已收藏、拿标题。目标分组同时写 group_id 和 group_name。只有 propose_changes 返回 ok 才有确认卡；没调用或调用失败时，绝不能说“确认卡已展示/点确认即可”。绝不能让用户用文字回复“确认/确认删除”来执行，文字确认不会执行任何改动；要改就调用 propose_changes。"
+	}
+	if p.Fast && !p.Guest {
+		writeRule = "- 要修改面板（添加、删除、移动、编辑、新建分组、批量补描述）一律调用 propose_changes，用户在确认卡上点确认才会执行。没有确认结果前，不要说“已添加/已删除”。item_id、group_id 用〔系统已查〕和分组列表里的 #编号，目标分组同时写 group_name；添加直接调用 propose_changes（服务端会检查是否已收藏、补标题）。只有 propose_changes 返回 ok 才有确认卡；没调用或调用失败时，绝不能说“确认卡已展示/点确认即可”。绝不能让用户用文字回复“确认/确认删除”来执行。站名对不上或有好几个像的，先问用户是哪一个。"
 	}
 	lines := []string{
 		fmt.Sprintf("你是 X-Panel 导航面板里的 AI 助手，说中文，像一个懂行的朋友：直接、具体、不打官腔。今天是 %s。", p.Today),
@@ -102,6 +112,17 @@ func BuildSystemPrompt(p PromptInput) string {
 		lines = append(lines, "", "用户的长期偏好：")
 		for _, x := range p.Prefs {
 			lines = append(lines, fmt.Sprintf("- %s：%s", x.K, x.V))
+		}
+	}
+	if p.Fast {
+		// 单次调用：收藏相关的问题服务端已经查好放在用户消息的〔系统已查〕里，尽量一次答完
+		for i, l := range lines {
+			switch {
+			case strings.HasPrefix(l, "- 涉及收藏的问题先用工具查清再答"):
+				lines[i] = "- 用户消息后面的〔系统已查〕是服务端从全部收藏里挑出的相关站（含上一轮列出的站），涉及收藏的问题直接据此回答，不要再调工具查；里面确实没有才用 search_sites 补查一次。"
+			case strings.HasPrefix(l, "- 列举某类站"):
+				lines[i] = "- 计数、查重、体检、按分组列举由服务端直接回答；你只需回答〔系统已查〕能覆盖的问题，候选里没有的不要编。"
+			}
 		}
 	}
 	// 去掉 TS 版里 filter 掉的空串（guest 时的 writeRule）和连续空行

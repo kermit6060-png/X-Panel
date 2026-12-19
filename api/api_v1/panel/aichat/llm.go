@@ -22,6 +22,48 @@ import (
 
 const DefaultWorkersModel = "@cf/google/gemma-4-26b-a4b-it"
 
+// FallbackWorkersModel 提速版：主模型（如 GLM-4.7-Flash）429/5xx/超时/连续两次空回时，同一个 Workers AI 账号上兜底用的模型
+const FallbackWorkersModel = "@cf/google/gemma-4-26b-a4b-it"
+
+// IsGLMModel 模型名里带 glm（@cf/zai-org/glm-4.7-flash 等）：要关思考、不发 top_k/repetition_penalty
+func IsGLMModel(model string) bool { return strings.Contains(strings.ToLower(model), "glm") }
+
+// ModelOf 这套配置实际调用的模型名（取不到时为空）
+func ModelOf(cfg AIConfig) string {
+	ep, err := EndpointOf(cfg)
+	if err != nil {
+		return ""
+	}
+	return ep.Model
+}
+
+// FallbackConfig 主模型失败后的兜底配置：只有 provider=workers-ai 且主模型不是 Gemma（如 GLM-4.7-Flash）时才有。
+// 同一个账号地址（/ai/run/{model} 换成 Gemma，或 /v1 网关只换 model 字段）、同一个 Key。
+// 家里网关（openai 等其它 provider）不换模型，沿用原来的重试逻辑。
+func FallbackConfig(cfg AIConfig) (AIConfig, bool) {
+	if cfg.Provider != "workers-ai" {
+		return cfg, false
+	}
+	cur := ModelOf(cfg)
+	// 主模型本身就是 Gemma（任何 gemma 型号）：不换，沿用原来的“精简重试 / 忙时重试”
+	if cur == "" || strings.EqualFold(cur, FallbackWorkersModel) || strings.Contains(strings.ToLower(cur), "gemma") {
+		return cfg, false
+	}
+	fb := cfg
+	base := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	if i := strings.LastIndex(base, "/ai/run/"); i >= 0 {
+		fb.BaseURL = base[:i] + "/ai/run/" + FallbackWorkersModel
+	} else {
+		fb.Model = FallbackWorkersModel
+	}
+	return fb, true
+}
+
+// IsEmptyResult 模型既没给文字也没给工具调用（GLM/Gemma 偶发）：按失败处理
+func IsEmptyResult(r *ChatResult) bool {
+	return r == nil || (strings.TrimSpace(r.Content) == "" && len(r.ToolCalls) == 0)
+}
+
 type ToolCall struct {
 	ID       string       `json:"id"`
 	Type     string       `json:"type"`
@@ -198,6 +240,13 @@ func Chat(ctx context.Context, cfg AIConfig, req ChatRequest, onDelta func(strin
 		"temperature": temp,
 		"stream":      true,
 	}
+	// 提速版：GLM-4.7-Flash 默认会先“思考”（reasoning_content），首字要等十几秒。导航对话不需要，关掉。
+	// GLM 不接受 top_k / repetition_penalty（这里本来也不发，写明以免以后加参数时误加）。
+	if IsGLMModel(ep.Model) {
+		body["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
+		delete(body, "top_k")
+		delete(body, "repetition_penalty")
+	}
 	if len(req.Tools) > 0 {
 		body["tools"] = req.Tools
 		body["tool_choice"] = "auto"
@@ -363,8 +412,10 @@ func Chat(ctx context.Context, cfg AIConfig, req ChatRequest, onDelta func(strin
 }
 
 type streamDelta struct {
-	Content   string `json:"content"`
-	ToolCalls []struct {
+	Content string `json:"content"`
+	// ReasoningContent GLM 等推理模型的思考过程：只解析、不拼进回答、不推给前端（提速版：丢弃）
+	ReasoningContent string `json:"reasoning_content"`
+	ToolCalls        []struct {
 		Index    *int   `json:"index"`
 		ID       string `json:"id"`
 		Name     string `json:"name"`
