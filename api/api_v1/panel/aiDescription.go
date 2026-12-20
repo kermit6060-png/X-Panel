@@ -370,7 +370,7 @@ func callWorkersAI(config AIConfig, prompt string, maxTokens int) (string, error
 		},
 	}
 	// Gemma 4 是推理模型，关思考直接给答案（与 π-Panel Worker 版一致）
-	if strings.Contains(config.BaseURL, "gemma-4") || strings.Contains(model, "gemma-4") {
+	if true {
 		aiReq.ChatTemplateKwargs = map[string]bool{"enable_thinking": false}
 	}
 
