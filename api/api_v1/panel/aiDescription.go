@@ -242,7 +242,7 @@ func callOpenAI(config AIConfig, prompt string, maxTokens int) (string, error) {
 	}
 
 	client := &http.Client{Timeout: 120 * time.Second}
-	url := config.BaseURL + "/chat/completions"
+	url := strings.Trim(strings.TrimSpace(config.BaseURL), "\"'") + "/chat/completions"
 	if config.BaseURL == "" {
 		url = "http://192.168.1.60:3001/v1/chat/completions"
 	}
@@ -370,7 +370,7 @@ func callWorkersAI(config AIConfig, prompt string, maxTokens int) (string, error
 	}
 
 	client := &http.Client{Timeout: 120 * time.Second}
-	url := config.BaseURL
+	url := strings.Trim(strings.TrimSpace(config.BaseURL), "\"'")
 	if url == "" {
 		return "", fmt.Errorf("请配置 Workers AI 的 BaseURL (格式: https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model})")
 	}

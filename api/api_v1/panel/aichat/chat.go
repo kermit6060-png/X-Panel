@@ -564,6 +564,19 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 		}
 	}
 
+	// 「我特意开了一个谷歌专组」：点名保留的分组不动，服务端重算整理，不交给模型续编
+	//（2026-12-19 实测掉进模型后逐条列 105 个站、编 id 重复刷屏）
+	if !direct && !guest {
+		if keep, ok := ParseKeepGroupCorrection(data, intentText); ok {
+			emit("progress", J{"text": toolLabel("propose_changes"), "tool": "propose_changes"})
+			t0 := time.Now()
+			reply = RunOrganizeKeep(tc, keep)
+			trace = append(trace, TraceEntry{Name: "pre:organize_keep", OK: tc.Proposal != nil, Ms: time.Since(t0).Milliseconds()})
+			direct = true
+			emit("delta", J{"text": reply})
+		}
+	}
+
 	// 「帮我整理」「都弄」「太乱了」：服务端算好候选改动直接出确认卡，0 次模型调用（QA r2 #1；v3.5 #19）
 	if !direct && (IsOrganizeIntent(intentText) || IsDoAllIntent(intentText) || IsMessyIntent(intentText)) {
 		emit("progress", J{"text": toolLabel("propose_changes"), "tool": "propose_changes"})
@@ -1038,6 +1051,8 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 	if !direct {
 		// 模型回答里重复的链接行只留一行（QA r3 #5）
 		reply = DedupeLinkLines(reply)
+		// 「#编号 站名」名单护栏：编的 id、重复站名、超长名单收起（2026-12-19 纠正刷屏）
+		reply = CapIDListLines(reply, data)
 		// 模型调了 check_links 却没把名单写全：服务端补上完整名单（QA r3 #1）
 		if lr := tc.LinkReport; lr != nil && lr.Lists != "" && len(lr.MissingNames(reply, LinkListCap)) > 0 {
 			add := "完整检测结果：" + lr.Summary + "\n\n" + lr.Lists

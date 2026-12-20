@@ -12,6 +12,7 @@ package aichat
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -232,4 +233,50 @@ func DedupeLinkLines(md string) string {
 		out = append(out, line)
 	}
 	return strings.Join(out, "\n")
+}
+
+var reIDLine = regexp.MustCompile(`^\s*(?:[-*+]\s*)?#(\d+)\s+(\S.*?)\s*$`)
+
+// CapIDListLines 模型回答里的「#编号 站名」名单护栏（2026-12-19 实测：纠正后模型逐条列
+// 105 个缺描述站、id 一路编下去、同两个站名重复刷屏）。
+// 规则：id 不存在或站名对不上 → 删行；同站名重复 → 只留第一次；整份回答最多列 20 行，
+// 超出的收起并写明。服务端直出的回答不走这里（direct 已跳过）。
+func CapIDListLines(md string, d *PanelData) string {
+	const capLines = 20
+	lines := strings.Split(md, "\n")
+	seen := map[string]bool{}
+	kept, dropped := 0, 0
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		m := reIDLine.FindStringSubmatch(line)
+		if m == nil {
+			out = append(out, line)
+			continue
+		}
+		id, _ := strconv.Atoi(m[1])
+		name := strings.TrimSpace(m[2])
+		// 站名后面常跟（分组「X」#N）或描述：取第一个空格/括号前的主名核对
+		main := name
+		if i := strings.IndexAny(main, " （("); i > 0 {
+			main = main[:i]
+		}
+		it, ok := d.ItemByID[id]
+		if !ok || !strings.EqualFold(strings.TrimSpace(it.Title), main) {
+			dropped++
+			continue
+		}
+		k := strings.ToLower(main)
+		if seen[k] || kept >= capLines {
+			dropped++
+			continue
+		}
+		seen[k] = true
+		kept++
+		out = append(out, line)
+	}
+	if dropped == 0 {
+		return md
+	}
+	return strings.TrimSpace(strings.Join(out, "\n")) +
+		fmt.Sprintf("\n\n（名单里另有 %d 条重复或对不上的，已收起；要处理缺描述直接说「补描述」，会出一张批量确认卡，不用逐条列。）", dropped)
 }

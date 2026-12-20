@@ -59,6 +59,11 @@ type organizeMove struct {
 
 // PlanOrganize 算出整理建议（原始参数，交给 propose_changes 校验）。只看网站导航分组。
 func PlanOrganize(d *PanelData, vecs map[int][]float64) (changes []any, stats map[string]int) {
+	return planOrganize(d, vecs, nil)
+}
+
+// planOrganize keep 里的分组是用户点名要保留的专组：不从里面挪站，也不往里面塞站。
+func planOrganize(d *PanelData, vecs map[int][]float64, keep map[int]bool) (changes []any, stats map[string]int) {
 	stats = map[string]int{}
 	navGroups := []Group{}
 	for _, g := range d.Groups {
@@ -97,7 +102,7 @@ func PlanOrganize(d *PanelData, vecs map[int][]float64) (changes []any, stats ma
 	var moves []organizeMove
 	moved := map[int]bool{}
 	for _, it := range d.NavItems() {
-		if removed[it.ID] || reKeepGroup.MatchString(d.GroupNames[it.GID]) {
+		if removed[it.ID] || keep[it.GID] || reKeepGroup.MatchString(d.GroupNames[it.GID]) {
 			continue
 		}
 		host := topicHost(it.URL)
@@ -114,7 +119,7 @@ func PlanOrganize(d *PanelData, vecs map[int][]float64) (changes []any, stats ma
 			}
 			to, ok := topicGroup[t.Key]
 			cur := GroupTopic(d.GroupNames[it.GID])
-			if ok && to != it.GID && (cur == nil || cur.Key != t.Key) {
+			if ok && !keep[to] && to != it.GID && (cur == nil || cur.Key != t.Key) {
 				// 当前分组本身就是某个别的类别（如「AI」组里的 huggingface 也算开发）：只有分组名毫无类别含义时才挪
 				if cur == nil {
 					moves = append(moves, organizeMove{it, to, "域名属于「" + t.Key + "」", 2})
@@ -148,7 +153,7 @@ func PlanOrganize(d *PanelData, vecs map[int][]float64) (changes []any, stats ma
 		}
 		for _, it := range d.NavItems() {
 			v, ok := vecs[it.ID]
-			if !ok || removed[it.ID] || moved[it.ID] || cnt[it.GID] < 3 || reKeepGroup.MatchString(d.GroupNames[it.GID]) {
+			if !ok || removed[it.ID] || moved[it.ID] || keep[it.GID] || cnt[it.GID] < 3 || reKeepGroup.MatchString(d.GroupNames[it.GID]) {
 				continue
 			}
 			own := make([]float64, len(v))
@@ -169,7 +174,7 @@ func PlanOrganize(d *PanelData, vecs map[int][]float64) (changes []any, stats ma
 					best, bestSim = gid, sim
 				}
 			}
-			if best != 0 && bestSim >= 0.55 && bestSim-ownSim >= 0.08 {
+			if best != 0 && !keep[best] && bestSim >= 0.55 && bestSim-ownSim >= 0.08 {
 				moves = append(moves, organizeMove{it, best, "和「" + d.GroupNames[best] + "」里的站更像", bestSim - ownSim})
 			}
 		}
@@ -208,8 +213,45 @@ func PlanOrganize(d *PanelData, vecs map[int][]float64) (changes []any, stats ma
 	return changes, stats
 }
 
+var reKeepCorrection = regexp.MustCompile(`(特意|专门|不要动|别动|别挪|不要挪|不要移|别移|保留|专组)`)
+
+// ParseKeepGroupCorrection 「我特意开了一个谷歌专组，我平时用谷歌比较多」这类纠正：
+// 用户点名某个已有分组是刻意保留的。认出来就服务端重算整理（该组不动），不交给模型续编——
+// 2026-12-19 实测掉进模型后，它把 105 个缺描述站逐条列出、还编了不存在的 id 重复刷屏。
+func ParseKeepGroupCorrection(d *PanelData, text string) (Group, bool) {
+	t := NormalizeIntentText(text)
+	if runeLen(t) > 60 || !reKeepCorrection.MatchString(t) {
+		return Group{}, false
+	}
+	var hit *Group
+	for i, g := range d.Groups {
+		if g.GroupType == "webpage" || runeLen(strings.TrimSpace(g.Title)) < 2 {
+			continue
+		}
+		if strings.Contains(t, g.Title+"组") || strings.Contains(t, g.Title+"专组") || strings.Contains(t, "「"+g.Title+"」") {
+
+			if hit != nil && hit.ID != g.ID {
+				return Group{}, false // 点名了两个组，不猜
+			}
+			hit = &d.Groups[i]
+		}
+	}
+	if hit == nil {
+		return Group{}, false
+	}
+	return *hit, true
+}
+
 // RunOrganize 服务端直出整理建议。返回给用户的回答；卡片在 t.Proposal 上。
-func RunOrganize(t *ToolCtx) string {
+func RunOrganize(t *ToolCtx) string { return runOrganize(t, nil, "") }
+
+// RunOrganizeKeep 纠正后重算：keep 组不动，缺描述仍只是一条批量补描述，绝不逐条列站。
+func RunOrganizeKeep(t *ToolCtx, keep Group) string {
+	prefix := fmt.Sprintf("明白，「%s」是你特意留的专组，这组不动，也不往里塞站。按这个重新算了一遍：\n\n", keep.Title)
+	return runOrganize(t, map[int]bool{keep.ID: true}, prefix)
+}
+
+func runOrganize(t *ToolCtx, keep map[int]bool, prefix string) string {
 	if !t.Allowed["propose_changes"] {
 		return "访客只能浏览和搜索，不能整理面板。登录后再让我整理吧。"
 	}
@@ -217,10 +259,10 @@ func RunOrganize(t *ToolCtx) string {
 	if t.Search != nil {
 		vecs = t.Search.CachedVectors()
 	}
-	changes, st := PlanOrganize(t.Data, vecs)
+	changes, st := planOrganize(t.Data, vecs, keep)
 	h := t.Data.ComputeHealth()
 	if len(changes) == 0 {
-		return fmt.Sprintf("看了一遍 %d 个网站导航站：没有重复网址，也没发现明显放错分组的站，描述和图标都齐了，暂时不用整理。", h.NavTotal)
+		return prefix + fmt.Sprintf("看了一遍 %d 个网站导航站：没有重复网址，也没发现明显放错分组的站，描述和图标都齐了，暂时不用整理。", h.NavTotal)
 	}
 	res := RunTool(t, "propose_changes", toJSON(J{"summary": "整理收藏", "changes": changes}))
 	if ok, _ := res["ok"].(bool); !ok {
@@ -266,7 +308,7 @@ func RunOrganize(t *ToolCtx) string {
 			lines = append(lines, l)
 		}
 	}
-	return fmt.Sprintf("看了一遍 %d 个网站导航站，整理建议在下面的确认卡里，可以逐条取消，点确认才会执行：\n\n%s", h.NavTotal, strings.Join(lines, "\n"))
+	return prefix + fmt.Sprintf("看了一遍 %d 个网站导航站，整理建议在下面的确认卡里，可以逐条取消，点确认才会执行：\n\n%s", h.NavTotal, strings.Join(lines, "\n"))
 }
 
 // GroupTopic 分组名属于哪个类别。比 TopicOf 严：只认类别名和 ≥2 字的类别词/别名
