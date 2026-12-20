@@ -114,6 +114,11 @@ func TestEndpointOf(t *testing.T) {
 	if ep.URL != "https://api.openai.com/v1/chat/completions" {
 		t.Errorf("openai: %+v", ep)
 	}
+	// 粘贴带进来的尾引号：模型名和地址都不能带引号
+	ep, _ = EndpointOf(AIConfig{Provider: "workers-ai", BaseURL: "https://api.cloudflare.com/client/v4/accounts/abc/ai/run/@cf/zai-org/glm-4.7-flash\"", APIKey: " k "})
+	if ep.Model != "@cf/zai-org/glm-4.7-flash" || ep.Key != "k" {
+		t.Errorf("quoted baseurl endpoint = %+v", ep)
+	}
 	if _, err := EndpointOf(AIConfig{}); err == nil {
 		t.Errorf("empty config must error")
 	}

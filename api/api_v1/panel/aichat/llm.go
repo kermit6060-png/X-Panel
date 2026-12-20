@@ -28,6 +28,11 @@ const FallbackWorkersModel = "@cf/google/gemma-4-26b-a4b-it"
 // IsGLMModel 模型名里带 glm（@cf/zai-org/glm-4.7-flash 等）：要关思考、不发 top_k/repetition_penalty
 func IsGLMModel(model string) bool { return strings.Contains(strings.ToLower(model), "glm") }
 
+// CleanValue 清掉粘贴配置时带进来的首尾空白和引号（BaseURL 末尾多一个 " 曾让 AI 生成报 parse 错、对话模型名带引号）。
+func CleanValue(s string) string {
+	return strings.Trim(strings.TrimSpace(s), "\"'“”‘’ \t\r\n")
+}
+
 // ModelOf 这套配置实际调用的模型名（取不到时为空）
 func ModelOf(cfg AIConfig) string {
 	ep, err := EndpointOf(cfg)
@@ -50,7 +55,7 @@ func FallbackConfig(cfg AIConfig) (AIConfig, bool) {
 		return cfg, false
 	}
 	fb := cfg
-	base := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	base := strings.TrimRight(CleanValue(cfg.BaseURL), "/")
 	if i := strings.LastIndex(base, "/ai/run/"); i >= 0 {
 		fb.BaseURL = base[:i] + "/ai/run/" + FallbackWorkersModel
 	} else {
@@ -186,13 +191,13 @@ type Endpoint struct{ URL, Model, Key string }
 //   - gemini + generativelanguage 地址 → Google 的 OpenAI 兼容端点
 //   - 其余（openai、本地网关、workers-ai 但填的是 /v1 网关）→ {base}/chat/completions
 func EndpointOf(cfg AIConfig) (Endpoint, error) {
-	base := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	base := strings.TrimRight(CleanValue(cfg.BaseURL), "/")
 	if base == "" {
 		return Endpoint{}, errors.New("AI 还没有配置好，请联系管理员在面板 AI 设置里填写模型地址")
 	}
 	if cfg.Provider == "workers-ai" {
 		if i := strings.LastIndex(base, "/ai/run/"); i >= 0 {
-			return Endpoint{URL: base[:i] + "/ai/v1/chat/completions", Model: base[i+len("/ai/run/"):], Key: cfg.APIKey}, nil
+			return Endpoint{URL: base[:i] + "/ai/v1/chat/completions", Model: CleanValue(base[i+len("/ai/run/"):]), Key: CleanValue(cfg.APIKey)}, nil
 		}
 	}
 	if cfg.Provider == "gemini" && strings.Contains(base, "generativelanguage.googleapis.com") && !strings.Contains(base, "/openai") {
@@ -200,14 +205,14 @@ func EndpointOf(cfg AIConfig) (Endpoint, error) {
 		if model == "" {
 			model = "gemini-2.0-flash"
 		}
-		return Endpoint{URL: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", Model: model, Key: cfg.APIKey}, nil
+		return Endpoint{URL: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", Model: model, Key: CleanValue(cfg.APIKey)}, nil
 	}
 	root := strings.TrimSuffix(base, "/chat/completions")
-	model := cfg.Model
+	model := CleanValue(cfg.Model)
 	if model == "" && cfg.Provider == "workers-ai" {
 		model = DefaultWorkersModel
 	}
-	return Endpoint{URL: root + "/chat/completions", Model: model, Key: cfg.APIKey}, nil
+	return Endpoint{URL: root + "/chat/completions", Model: model, Key: CleanValue(cfg.APIKey)}, nil
 }
 
 // Chat 调一次模型。onDelta 收到可见文字增量。

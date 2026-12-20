@@ -182,6 +182,16 @@ func getAIConfig(c *gin.Context) AIConfig {
 		}
 	}
 
+	// 粘贴时带进来的首尾引号/空白一律清掉，免得 BaseURL 末尾多一个引号就全线报错
+	config.Provider = aichat.CleanValue(config.Provider)
+	config.APIKey = aichat.CleanValue(config.APIKey)
+	config.BaseURL = aichat.CleanValue(config.BaseURL)
+	config.Model = aichat.CleanValue(config.Model)
+	config.ChatProvider = aichat.CleanValue(config.ChatProvider)
+	config.ChatAPIKey = aichat.CleanValue(config.ChatAPIKey)
+	config.ChatBaseURL = aichat.CleanValue(config.ChatBaseURL)
+	config.ChatModel = aichat.CleanValue(config.ChatModel)
+	config.NewsProxy = aichat.CleanValue(config.NewsProxy)
 	return config
 }
 

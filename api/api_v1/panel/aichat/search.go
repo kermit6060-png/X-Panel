@@ -26,7 +26,7 @@ type EmbedTarget struct {
 
 // EmbedTargetOf 向量模型：workers-ai 走 bge-m3（BaseURL 换模型名）；openai 兼容走 {base}/embeddings；其余不支持（纯关键词）。
 func EmbedTargetOf(cfg AIConfig) *EmbedTarget {
-	base := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	base := strings.TrimRight(CleanValue(cfg.BaseURL), "/")
 	if base == "" {
 		return nil
 	}
@@ -35,11 +35,11 @@ func EmbedTargetOf(cfg AIConfig) *EmbedTarget {
 		if i < 0 {
 			return nil
 		}
-		return &EmbedTarget{URL: base[:i] + "/ai/run/@cf/baai/bge-m3", Model: "@cf/baai/bge-m3", Key: cfg.APIKey, Kind: "workers"}
+		return &EmbedTarget{URL: base[:i] + "/ai/run/@cf/baai/bge-m3", Model: "@cf/baai/bge-m3", Key: CleanValue(cfg.APIKey), Kind: "workers"}
 	}
 	if cfg.Provider == "openai" || cfg.Provider == "" {
 		root := strings.TrimSuffix(base, "/chat/completions")
-		return &EmbedTarget{URL: root + "/embeddings", Model: "text-embedding-3-small", Key: cfg.APIKey, Kind: "openai"}
+		return &EmbedTarget{URL: root + "/embeddings", Model: "text-embedding-3-small", Key: CleanValue(cfg.APIKey), Kind: "openai"}
 	}
 	return nil
 }
