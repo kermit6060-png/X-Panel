@@ -369,8 +369,11 @@ func callWorkersAI(config AIConfig, prompt string, maxTokens int) (string, error
 			{Role: "user", Content: prompt},
 		},
 	}
-	// Gemma 4 是推理模型，关思考直接给答案（与 π-Panel Worker 版一致）
-	if true {
+	// Gemma 4 / GLM 都是推理模型，默认开思考，推理会吃掉 max_tokens、
+	// content 回空、思考内容被当描述。与 π-Panel Worker 版一致：
+	// URL 或模型名命中 gemma-4 / glm 就关思考，其他模型不加这个参数。
+	target := strings.ToLower(config.BaseURL + " " + model)
+	if strings.Contains(target, "gemma-4") || strings.Contains(target, "glm") {
 		aiReq.ChatTemplateKwargs = map[string]bool{"enable_thinking": false}
 	}
 
@@ -413,18 +416,14 @@ func callWorkersAI(config AIConfig, prompt string, maxTokens int) (string, error
 	}
 
 	// Workers AI 返回形状因模型而异：result.response / result.choices / 顶层 choices 都要取
+	// 只取正文，绝不拿 reasoning_content 兜底（与 π-Panel 一致）：
+	// 思考内容一旦被当描述，就会把“分析请求：”这类推理漏进描述框。
 	text := wResp.Result.Response
 	if text == "" && len(wResp.Result.Choices) > 0 {
 		text = wResp.Result.Choices[0].Message.Content
-		if text == "" {
-			text = wResp.Result.Choices[0].Message.ReasoningContent
-		}
 	}
 	if text == "" && len(wResp.Choices) > 0 {
 		text = wResp.Choices[0].Message.Content
-		if text == "" {
-			text = wResp.Choices[0].Message.ReasoningContent
-		}
 	}
 	if text == "" {
 		return "", fmt.Errorf("Workers AI 未返回描述")
