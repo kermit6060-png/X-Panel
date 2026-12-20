@@ -20,14 +20,14 @@ var (
 	reDirectDelete  = regexp.MustCompile(`^(?:请|麻烦)?(?:帮我|给我)?(?:把)?(?:删除|删掉|删了|移除|去掉)(?:一下)?\s*(.+?)$`)
 	reDirectDelete2 = regexp.MustCompile(`^(?:请|麻烦)?(?:帮我|给我)?把\s*(.+?)\s*(?:删除|删掉|删了|移除|去掉)(?:吧|掉)?$`)
 	// v3.5 #16：「《X》删掉」「Netflix 删了吧」（指代解析后、或直接说站名）
-	reDirectDelete3 = regexp.MustCompile(`^(.+?)\s*(?:删除|删掉|删了|移除|去掉)(?:吧|掉|了)?$`)
+	reDirectDelete3  = regexp.MustCompile(`^(.+?)\s*(?:删除|删掉|删了|移除|去掉)(?:吧|掉|了)?$`)
 	reDirectFillIcon = regexp.MustCompile(`^(?:请|麻烦)?(?:帮我|给我)?(?:给|帮|替)?\s*(.+?)\s*(?:补|加|配|抓|获取|换)(?:个|一下|上|一个)?(?:网站|站点)?图标(?:吧)?$`)
-	reDirectMove    = regexp.MustCompile(`^(?:请|麻烦)?(?:帮我|给我)?(?:把)?\s*(.+?)\s*(?:移到|移动到|挪到|放到|转到|移去)\s*(.+?)$`)
-	reNameSplit     = regexp.MustCompile(`\s*[、，,；;]\s*|\s+和\s+|\s+以及\s+`)
-	reTrailPunct    = regexp.MustCompile(`[。！!？?\s]+$`)
-	reNameQuotes    = regexp.MustCompile(`^[《「“"'『【]+|[》」”"'』】]+$`)
-	reTailWords     = regexp.MustCompile(`(?:这个站|这些站|这个网站|这些网站|这几个站|网站|站点|吧|掉|一下|都|全都|也|给我|帮我)+$`)
-	reGroupTail     = regexp.MustCompile(`(?:分组|组)?(?:里|里面|中|去|下)?(?:吧)?$`)
+	reDirectMove     = regexp.MustCompile(`^(?:请|麻烦)?(?:帮我|给我)?(?:把)?\s*(.+?)\s*(?:移到|移动到|挪到|放到|转到|移去)\s*(.+?)$`)
+	reNameSplit      = regexp.MustCompile(`\s*[、，,；;]\s*|\s+和\s+|\s+以及\s+`)
+	reTrailPunct     = regexp.MustCompile(`[。！!？?\s]+$`)
+	reNameQuotes     = regexp.MustCompile(`^[《「“"'『【]+|[》」”"'』】]+$`)
+	reTailWords      = regexp.MustCompile(`(?:这个站|这些站|这个网站|这些网站|这几个站|网站|站点|吧|掉|一下|都|全都|也|给我|帮我)+$`)
+	reGroupTail      = regexp.MustCompile(`(?:分组|组)?(?:里|里面|中|去|下)?(?:吧)?$`)
 	// 批量/条件类删除交给模型（重复、死链、没描述、全部…）
 	reBulkWords   = regexp.MustCompile(`重复|死链|打不开|失效|全部|所有|没有描述|没描述|没图标|整个`)
 	reGroupDelete = regexp.MustCompile(`分组$|这个分组|这个组$`)
@@ -97,9 +97,24 @@ func directWrite(d *PanelData, text string) (map[string]any, string, string) {
 	if m := reDirectFillIcon.FindStringSubmatch(t); m != nil {
 		var changes []any
 		for _, n := range reNameSplit.Split(m[1], -1) {
-			it, ok := findItemByName(d, cleanName(n))
+			name := cleanName(n)
+			it, ok := findItemByName(d, name)
 			if !ok {
-				return nil, "", ""
+				// 2026-12-21 实测：对不上就交给模型，模型把「QA-测试站」当成了《Iconify》出卡。直接说没找到/像哪几个，不出卡
+				if name == "" || runeLen(name) > 24 || reRefSingular.MatchString(name) || reRefPlural.MatchString(name) || reRefOrdinal.MatchString(name) {
+					return nil, "", ""
+				}
+				if _, ms, _ := ResolveItem(d, name); len(ms) > 0 {
+					var ns []string
+					for i, mm := range ms {
+						if i >= 4 {
+							break
+						}
+						ns = append(ns, "《"+mm.Item.Title+"》")
+					}
+					return nil, "", "名字对不上：「" + name + "」像是 " + strings.Join(ns, "、") + "。说清楚是哪一个我再出补图标的卡。面板没有改动。"
+				}
+				return nil, "", "收藏里没有「" + name + "」这个站，没法补图标。面板没有改动。"
 			}
 			changes = append(changes, map[string]any{"op": "fill_icon", "item_id": float64(it.ID)})
 		}

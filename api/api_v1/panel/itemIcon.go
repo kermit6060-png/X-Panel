@@ -17,6 +17,7 @@ import (
 	"sun-panel/api/api_v1/common/apiData/panelApiStructs"
 	"sun-panel/api/api_v1/common/apiReturn"
 	"sun-panel/api/api_v1/common/base"
+	"sun-panel/api/api_v1/panel/aichat"
 	"sun-panel/global"
 	"sun-panel/lib/siteFavicon"
 	"sun-panel/models"
@@ -660,12 +661,34 @@ func (a *ItemIcon) Deletes(c *gin.Context) {
 	}
 
 	userInfo, _ := base.GetCurrentUserInfo(c)
-	if err := global.Db.Delete(&models.ItemIcon{}, "id in ? AND user_id=?", req.Ids, userInfo.ID).Error; err != nil {
+	// 2026-12-21：手动删除也进回收站（以前只有 AI 删除记回收站，手动删的在回收站里看不到、也恢复不了）
+	var live []models.ItemIcon
+	if err := global.Db.Select("id", "title", "url").Where("id in ? AND user_id = ?", req.Ids, userInfo.ID).Find(&live).Error; err != nil {
 		apiReturn.ErrorDatabase(c, err.Error())
 		return
 	}
-
-	apiReturn.Success(c)
+	if len(live) == 0 {
+		apiReturn.Error(c, "没有删除任何站（可能已经删过了）")
+		return
+	}
+	items := make([]aichat.TrashItem, 0, len(live))
+	ids := make([]uint, 0, len(live))
+	for _, it := range live {
+		items = append(items, aichat.TrashItem{ID: int(it.ID), Title: it.Title, URL: it.Url})
+		ids = append(ids, it.ID)
+	}
+	if err := aichat.SoftDelete(global.Db, int(userInfo.ID), items, "手动删除"); err != nil {
+		apiReturn.ErrorDatabase(c, err.Error())
+		return
+	}
+	// 回读：还查得到（没被软删）的不算删除成功
+	var left int64
+	global.Db.Model(&models.ItemIcon{}).Where("id in ? AND user_id = ?", ids, userInfo.ID).Count(&left)
+	if left > 0 {
+		apiReturn.Error(c, fmt.Sprintf("有 %d 个站没删掉，请刷新后再试", left))
+		return
+	}
+	apiReturn.SuccessData(c, gin.H{"deleted": len(ids)})
 }
 
 // MoveBatch 批量移动站点到目标分组（多选批量移动用，校验分组与站点归属）

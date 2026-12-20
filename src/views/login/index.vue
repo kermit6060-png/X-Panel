@@ -28,6 +28,16 @@ const loading = ref(false)
 const publicVisitEnabled = computed(() => authStore.publicVisitEnabled)
 const multiAccountSwitch = computed(() => authStore.multiAccountSwitch)
 
+// 登录页标题跟面板名（logoText）一致；退出后面板配置被清掉时用上次记住的名字，都没有才用默认 X-Panel
+const brandName = computed(() => {
+  let saved = ''
+  try {
+    saved = localStorage.getItem('xpanel-brand') || ''
+  }
+  catch {}
+  return ((panelState.panelConfig?.logoText || '').trim() || saved.trim() || t('common.appName') || 'X-Panel')
+})
+
 const effectiveLoginSlogan = computed(() =>
   sanitizeSloganText(appStore.panelSlogan, PANEL_SLOGAN_MAX_LENGTH) || t('login.subtitle'),
 )
@@ -250,10 +260,9 @@ function handleSelectLanguage(key: string | number) {
 }
 
 watch(
-  () => i18n.global.locale,
+  () => [i18n.global.locale, brandName.value],
   () => {
-    const appName = t('common.appName') || 'X-Panel'
-    document.title = `${t('login.loginButton')} - ${appName}`
+    document.title = `${t('login.loginButton')} - ${brandName.value}`
   },
   { immediate: true },
 )
@@ -464,7 +473,7 @@ onMounted(() => {
           </svg>
         </div>
         <h1 class="sp-login-title">
-          {{ $t('common.appName') }}
+          {{ brandName }}
         </h1>
         <p class="sp-login-subtitle">
           {{ effectiveLoginSlogan }}

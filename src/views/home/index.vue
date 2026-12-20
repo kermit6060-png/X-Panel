@@ -3808,7 +3808,14 @@ watch(
 // 浏览器标签页标题同步为 logoText；未配置时回落到 X-Panel。
 // 之前 setTitle 固定写 X-Panel，页眉是 π-Panel、标签页却是 X-Panel，刷新必回退。
 watch(() => panelState.panelConfig.logoText, (next) => {
-  setTitle((next || '').trim() || 'X-Panel')
+  const name = (next || '').trim()
+  setTitle(name || 'X-Panel')
+  // 2026-12-21：记住面板名，登录页（退出后面板配置被清掉）也显示同一个名字，不再回落成 X-Panel
+  try {
+    if (name)
+      localStorage.setItem('xpanel-brand', name)
+  }
+  catch {}
 }, { immediate: true })
 
 let liveRefreshing = 0
