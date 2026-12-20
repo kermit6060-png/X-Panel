@@ -565,11 +565,12 @@ func ProbeLink(ctx context.Context, rawURL string, opts LinkProbeOptions) LinkPr
 		}
 		return LinkProbeResult{Class: LinkFail, Reason: "域名不存在（两次 NXDOMAIN，连不上）" + viaNote + proxyNote}
 	case (k1 == ekRefused || k1 == ekTimeout) && (k2 == ekRefused || k2 == ekTimeout):
-		r := errReason(k2) + "（两次）"
+		// 国内网络下很多外网站被墙/被拦截，超时或拒绝连接不能说明站没了：只记“连不上”，不进死链
+		r := errReason(k2) + "（两次）：当前网络连不上，可能被墙、被拦截或对方临时故障，浏览器换网络/开代理可能能打开，不算死链"
 		if len(via) > 0 {
 			r += "；经代理连接，也可能是代理节点问题"
 		}
-		return LinkProbeResult{Class: LinkFail, Reason: r + proxyNote}
+		return LinkProbeResult{Class: LinkError, Reason: r + proxyNote}
 	case k2 == ekCert || k1 == ekCert:
 		return LinkProbeResult{Class: LinkCert, Reason: "证书校验失败（一次，另一次" + errReason(otherKind(k1, k2, ekCert)) + "）" + viaNote + proxyNote}
 	}
