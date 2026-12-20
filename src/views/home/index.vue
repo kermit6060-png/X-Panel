@@ -2053,6 +2053,17 @@ function applyLiveItemOps(ops: Array<{ op?: string, itemId?: number, groupId?: n
       }
       continue
     }
+    // 补图标等就地字段更新：服务端回读核对过的新值直接套到首页这一项上（确认后立刻出图，不用刷新）
+    if (op.op === 'patch' && op.item) {
+      for (const g of items.value) {
+        const it = (g.items || []).find(x => Number(x.id) === id)
+        if (it) {
+          Object.assign(it, op.item)
+          touched = true
+        }
+      }
+      continue
+    }
     if (op.op === 'delete') {
       for (const g of items.value) {
         const idx = (g.items || []).findIndex(it => Number(it.id) === id)

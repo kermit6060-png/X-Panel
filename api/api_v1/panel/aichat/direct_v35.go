@@ -282,6 +282,9 @@ type backfillJob struct {
 	URL         string
 	Placeholder string // 标题是占位（域名）时才换成网页标题
 	NoDesc      bool
+	// IconJSON 新建时写的文字占位图标；后台抓到真图标才替换（只改 icon_json，且只在仍是这个占位时改）。
+	// 2026-12-20：原来由前端 fillFavicon 调 itemIcon/edit 整条覆盖（会清空内网地址/备注/打开方式等），改到服务端。
+	IconJSON string
 }
 
 // backfillJobs 新加的站：标题是域名占位、或没有描述的，确认后后台补抓（不阻塞确认，QA：批量添加 152 秒）
@@ -298,13 +301,12 @@ func backfillJobs(executed []ExecItem, changes []PublicChange) []backfillJob {
 		c := byIdx[x.Index]
 		u := deref(c.URL)
 		host := strings.TrimPrefix(searchHost(u), "www.")
-		j := backfillJob{ID: x.ItemID, URL: u, NoDesc: strings.TrimSpace(deref(c.Description)) == ""}
+		j := backfillJob{ID: x.ItemID, URL: u, NoDesc: strings.TrimSpace(deref(c.Description)) == "", IconJSON: iconJSONFor(deref(c.Title), u)}
 		if title := deref(c.Title); title == "" || strings.EqualFold(title, host) {
 			j.Placeholder = title
 		}
-		if j.Placeholder != "" || j.NoDesc {
-			jobs = append(jobs, j)
-		}
+		jobs = append(jobs, j) // 图标总要补抓一次
+
 	}
 	if len(jobs) > 20 {
 		jobs = jobs[:20]
@@ -325,6 +327,14 @@ func cleanPageTitle(s string) string {
 // RunBackfill 逐个抓网页标题/描述并写库；只在字段仍是占位/空时才写（用户在这期间改过就不动）
 func RunBackfill(db *gorm.DB, userID int, jobs []backfillJob) {
 	for _, j := range jobs {
+		if SiteIconFetcher != nil && j.IconJSON != "" {
+			if src, err := SiteIconFetcher(userID, j.URL); err == nil && isLocalIconSrc(src) && (LocalIconExists == nil || LocalIconExists(src)) {
+				db.Model(&models.ItemIcon{}).Where("id = ? AND user_id = ? AND icon_json = ?", j.ID, userID, j.IconJSON).Update("icon_json", iconJSONWithSrc(j.IconJSON, src))
+			}
+		}
+		if j.Placeholder == "" && !j.NoDesc {
+			continue
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), BackfillTimeout)
 		r, err := SafeFetch(ctx, j.URL, SafeFetchOptions{Timeout: BackfillTimeout, MaxBytes: 128 * 1024})
 		cancel()

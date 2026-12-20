@@ -121,7 +121,7 @@ func PickSites(reply string, seen map[int]SiteRef, order []int) []SiteRef {
 			pos = strings.Index(lower, normURL(s.URL))
 		}
 		if pos < 0 && runeLen(s.Title) >= 2 {
-			pos = strings.Index(lower, strings.ToLower(s.Title))
+			pos = indexWord(lower, strings.ToLower(s.Title))
 		}
 		if pos >= 0 && !got[s.ID] {
 			got[s.ID] = true
@@ -137,6 +137,30 @@ func PickSites(reply string, seen map[int]SiteRef, order []int) []SiteRef {
 		out = append(out, p.s)
 	}
 	return out
+}
+
+// indexWord 标题在回答里的位置；英文/数字开头或结尾的标题按词边界匹配（「Muse」不再命中「museum」，
+// 「IP」不再命中「IP-Score」以外的任意字母串）。2026-12-20：死链追问底部出了无关的 TradingView/Muse 卡片。
+func indexWord(hay, needle string) int {
+	if needle == "" {
+		return -1
+	}
+	isW := func(b byte) bool { return b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b >= 'A' && b <= 'Z' }
+	from := 0
+	for {
+		i := strings.Index(hay[from:], needle)
+		if i < 0 {
+			return -1
+		}
+		i += from
+		j := i + len(needle)
+		okL := !isW(needle[0]) || i == 0 || !isW(hay[i-1])
+		okR := !isW(needle[len(needle)-1]) || j >= len(hay) || !isW(hay[j])
+		if okL && okR {
+			return i
+		}
+		from = i + 1
+	}
 }
 
 var (
@@ -564,19 +588,6 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 		}
 	}
 
-	// 「我特意开了一个谷歌专组」：点名保留的分组不动，服务端重算整理，不交给模型续编
-	//（2026-12-19 实测掉进模型后逐条列 105 个站、编 id 重复刷屏）
-	if !direct && !guest {
-		if keep, ok := ParseKeepGroupCorrection(data, intentText); ok {
-			emit("progress", J{"text": toolLabel("propose_changes"), "tool": "propose_changes"})
-			t0 := time.Now()
-			reply = RunOrganizeKeep(tc, keep)
-			trace = append(trace, TraceEntry{Name: "pre:organize_keep", OK: tc.Proposal != nil, Ms: time.Since(t0).Milliseconds()})
-			direct = true
-			emit("delta", J{"text": reply})
-		}
-	}
-
 	// 「帮我整理」「都弄」「太乱了」：服务端算好候选改动直接出确认卡，0 次模型调用（QA r2 #1；v3.5 #19）
 	if !direct && (IsOrganizeIntent(intentText) || IsDoAllIntent(intentText) || IsMessyIntent(intentText)) {
 		emit("progress", J{"text": toolLabel("propose_changes"), "tool": "propose_changes"})
@@ -632,6 +643,19 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 		finish("pre:count", RenderCount(data, guest))
 	}
 
+	// 2026-12-20：死链报告后的追问（「很多是好的啊」「有外网就可以打开啊」）：按库里的检测记录直出，
+	// 说明探测网络和用户浏览器不同，给「忽略检测」确认卡；不交模型（模型会再调 check_links 复读整份报告、编“均能正常访问”）
+	if !direct && !guest && allowed["check_links"] && conv.LastTopic == TopicLinkCheck && IsLinkDispute(intentText) {
+		emit("progress", J{"text": "正在核对检测记录"})
+		tc.Probed = true // 追问不重新探测：同一台服务器、同一条代理，结果不会变
+		t0 := time.Now()
+		reply = LinkFollowUp(tc, userText)
+		trace = append(trace, TraceEntry{Name: "pre:link_followup", OK: true, Ms: time.Since(t0).Milliseconds()})
+		metaTopic = TopicLinkCheck
+		direct = true
+		emit("delta", J{"text": reply})
+	}
+
 	// 「检测死链 / 哪些站打不开」：服务端直出完整报告，0 次模型调用（QA r3 #1：模型只列 4 个就写“等”）
 	if !direct && !guest && allowed["check_links"] && IsLinkCheckIntent(intentText) {
 		emit("progress", J{"text": toolLabel("check_links"), "tool": "check_links"})
@@ -641,6 +665,7 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 		trace = append(trace, TraceEntry{Name: "pre:check_links", Args: "{}", OK: okv, Ms: time.Since(t0).Milliseconds()})
 		if okv && tc.LinkReport != nil {
 			reply = tc.LinkReport.Text
+			metaTopic = TopicLinkCheck
 		} else {
 			reply = "这次链接检测没跑完（" + strings.TrimSpace(str(result["error"])) + "）。后台管家每 30 分钟会接着检测，稍后再说「检测死链」看结果。"
 		}
@@ -1040,6 +1065,10 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 				fix = "（访客不能修改面板，没有生成确认卡。）"
 			} else if tc.TaintBlocked {
 				fix = ""
+			} else if !writeIntent && !textConfirm {
+				// 2026-12-20：用户这句没要改面板（例如死链报告后的追问），回答里只是出现了“卡片如下”一类字样：
+				// 只删那句，不拼“请再说一次要怎么改”这种和问题无关的提示
+				fix = ""
 			}
 			reply = StripTextConfirm(StripCardClaims(reply))
 			if fix != "" {
@@ -1049,12 +1078,32 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 		}
 	}
 	if !direct {
+		// 模型编 id / 重复列站刷屏护栏（2026-12-19 实测，合并时恢复）
+		reply = CapIDListLines(reply, tc.Data)
 		// 模型回答里重复的链接行只留一行（QA r3 #5）
 		reply = DedupeLinkLines(reply)
-		// 「#编号 站名」名单护栏：编的 id、重复站名、超长名单收起（2026-12-19 纠正刷屏）
-		reply = CapIDListLines(reply, data)
-		// 模型调了 check_links 却没把名单写全：服务端补上完整名单（QA r3 #1）
-		if lr := tc.LinkReport; lr != nil && lr.Lists != "" && len(lr.MissingNames(reply, LinkListCap)) > 0 {
+		// 2026-12-20：没检测却说“均能正常访问 / 浏览器打开没问题”的句子删掉（模型没有浏览器，也没测那些站）
+		if r2, n := StripUntestedClaims(reply); n > 0 {
+			reply = r2
+			trace = append(trace, TraceEntry{Name: "guard:untested_claim", Args: fmt.Sprint(n), OK: true})
+		}
+		// 2026-12-20：“已删除/已添加/已补好”类完成说法——模型从不执行写操作，写操作只能经确认卡（假成功 #9）
+		if writeIntent || tc.Proposal != nil {
+			if r2, n := StripDoneClaims(reply); n > 0 {
+				note := "（面板没有改动：要改的话我出确认卡，你点确认后才会执行。）"
+				if tc.Proposal != nil {
+					note = "（还没执行：确认卡在下面，点确认后才会改。）"
+				}
+				reply = strings.TrimSpace(r2 + "\n\n" + note)
+				trace = append(trace, TraceEntry{Name: "guard:done_claim", Args: fmt.Sprint(n), OK: true})
+			}
+		}
+		if tc.LinkReport != nil && metaTopic == "" {
+			metaTopic = TopicLinkCheck
+		}
+		// 模型调了 check_links 却没把名单写全：服务端补上完整名单（QA r3 #1）。
+		// 2026-12-20：只在本轮就是检测请求、或上一轮不是死链报告时补；追问轮再贴一遍整份报告就是“复读”
+		if lr := tc.LinkReport; lr != nil && lr.Lists != "" && (conv.LastTopic != TopicLinkCheck || IsLinkCheckIntent(intentText)) && len(lr.MissingNames(reply, LinkListCap)) > 0 {
 			add := "完整检测结果：" + lr.Summary + "\n\n" + lr.Lists
 			reply = strings.TrimSpace(reply + "\n\n" + add)
 			emit("delta", J{"text": "\n\n" + add})
@@ -1249,7 +1298,7 @@ func (s *Service) ClaimExec(who Identity, id string, indexes []int, hasIndexes b
 	if execute && len(accepted) > 0 {
 		var rejRes []ResultItem
 		for _, r := range out.Rejected {
-			rejRes = append(rejRes, ResultItem{Index: r.Index, OK: false, Error: runeSlice(r.Reason, 120)})
+			rejRes = append(rejRes, ResultItem{Index: r.Index, OK: false, Error: runeSlice(r.Reason, 120), Server: true})
 		}
 		executed, err := ExecuteChanges(s.DB, who.UserID, out.Changes)
 		if err != nil {
@@ -1259,14 +1308,16 @@ func (s *Service) ClaimExec(who Identity, id string, indexes []int, hasIndexes b
 			}
 			res := append([]ResultItem{}, rejRes...)
 			for _, pc := range out.Changes {
-				res = append(res, ResultItem{Index: pc.Index, OK: false, Error: msg})
+				res = append(res, ResultItem{Index: pc.Index, OK: false, Error: msg, Server: true})
 			}
 			_, _ = SetProposalStatusGuarded(s.DB, p.ID, who.UserID, "failed", res, "executing")
 			return nil, ErrUserFacing{msg}
 		}
-		// v3.4：执行后逐条按数据库核对（QA P0：批量删除卡显示全部 ✓，实际只生效 2/3）。
-		// 报“成功”但库里没生效的一律改成失败并写明原因，卡片状态按核对后的结果算（done/partial/failed）。
-		if after, err := LoadPanel(s.DB, who.UserID, false); err == nil {
+		// 执行后逐条回读数据库核对（2026-12-20 统一机制）：每一种操作都按它该有的结果核对，
+		// 核对不了（读库失败、不认识的操作）也算 ✗——只有确实生效才 ✓。
+		{
+			after, _ := LoadPanel(s.DB, who.UserID, false)
+			ignored := IgnoredLinkIDs(s.DB, who.UserID)
 			byIdx := map[int]Change{}
 			for _, pc := range out.Changes {
 				byIdx[pc.Index] = pc.Change
@@ -1275,10 +1326,9 @@ func (s *Service) ClaimExec(who Identity, id string, indexes []int, hasIndexes b
 				if !executed[i].OK {
 					continue
 				}
-				c := byIdx[executed[i].Index]
-				if changeApplied(s.DB, who.UserID, after, c) == appliedNo {
+				if why := VerifyExec(after, ignored, byIdx[executed[i].Index], executed[i]); why != "" {
 					executed[i].OK = false
-					executed[i].Error = "服务端核对：这一条没有生效"
+					executed[i].Error = why
 				}
 			}
 		}
@@ -1289,7 +1339,7 @@ func (s *Service) ClaimExec(who Identity, id string, indexes []int, hasIndexes b
 				have[x.Index] = true
 			}
 			for _, pc := range out.Changes {
-				if ServerExecOps[pc.Op] && !have[pc.Index] {
+				if !FrontExecOps[pc.Op] && !have[pc.Index] {
 					executed = append(executed, ExecItem{Index: pc.Index, Op: pc.Op, OK: false, Error: "服务端没有执行这一条"})
 				}
 			}
@@ -1302,7 +1352,7 @@ func (s *Service) ClaimExec(who Identity, id string, indexes []int, hasIndexes b
 		}
 		res := append([]ResultItem{}, rejRes...)
 		for _, x := range executed {
-			res = append(res, ResultItem{Index: x.Index, OK: x.OK, Error: x.Error, ItemID: x.ItemID})
+			res = append(res, ResultItem{Index: x.Index, OK: x.OK, Error: x.Error, ItemID: x.ItemID, GroupID: x.GroupID, Server: true})
 		}
 		frontLeft := len(executed) < len(out.Changes)
 		if frontLeft {
@@ -1336,6 +1386,12 @@ type ResultItem struct {
 	Error  string `json:"error,omitempty"`
 	Undone bool   `json:"undone"`
 	ItemID int    `json:"itemId,omitempty"` // 服务端执行时新建 / 操作的站 id（撤销用）
+	// GroupID 新建分组的 id（撤销用）
+	GroupID int `json:"groupId,omitempty"`
+	// Server 服务端执行并回读核对过的条目；前端回报不能覆盖
+	Server bool `json:"server,omitempty"`
+	// UndoError 撤销没成功的原因（撤销接口逐条回读核对）
+	UndoError string `json:"undoError,omitempty"`
 }
 
 // Result 前端执行完回报结果（含撤销），模型下一轮从〔备注〕里知道发生了什么。
@@ -1365,17 +1421,37 @@ func (s *Service) Result(who Identity, id string, cancelled bool, results []Resu
 		results = results[:40]
 	}
 	data, _ := LoadPanel(s.DB, who.UserID, false)
+	if data == nil {
+		return ErrUserFacing{"读取面板数据失败，结果没有记录，请稍后再试"}
+	}
 	okN := 0
 	for i := range results {
 		results[i].Error = runeSlice(results[i].Error, 120)
 		r := results[i]
-		if r.Index >= 0 && r.Index < len(p.Changes) && data != nil {
+		if r.Index < 0 || r.Index >= len(p.Changes) {
+			results[i].OK = false
+			results[i].Error = "卡片里没有这一条"
+		} else {
 			c := p.Changes[r.Index]
-			// 以数据库为准（QA r3 #4）：报“成功”但删除/移动其实没生效、也没撤销 → 记为失败
-			if r.OK && !r.Undone && (c.Op == "delete" || c.Op == "move") && changeApplied(s.DB, who.UserID, data, c) == appliedNo {
-				results[i].OK = false
-				results[i].Error = "服务端核对：改动没有生效"
+			// 以数据库为准（2026-12-20 统一）：前端报“成功”的任何一条，都按数据库核对；没生效、或服务端核对不了，都记 ✗。
+			// 原来只核对删除/移动——补图标、批量补描述、新建分组前端报什么就记什么（假成功 #7）。
+			if r.OK {
+				switch changeApplied(s.DB, who.UserID, data, c) {
+				case appliedYes:
+				case appliedNo:
+					results[i].OK = false
+					results[i].Error = "服务端核对：改动没有生效"
+					if c.Op == "batch_fill" {
+						results[i].Error = fmt.Sprintf("服务端核对：还有 %d 个站没有描述", len(data.ComputeHealth().NoDescription))
+					}
+				default:
+					results[i].OK = false
+					results[i].Error = "服务端核对不了这一条，按未生效处理"
+				}
 			}
+			// 撤销只认服务端撤销接口核对过的记录，前端自称“已撤销”不算
+			results[i].Undone = false
+			r.Undone = false
 			if c.Op == "delete" {
 				ti := TrashItem{ID: c.ItemID, Title: deref(c.Title)}
 				if c.Snapshot != nil {

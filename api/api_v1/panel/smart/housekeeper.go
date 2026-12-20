@@ -373,6 +373,7 @@ func ApplyInbox(db *gorm.DB, userID int, actions []ApplyAction) ([]ApplyResult, 
 		return nil, err
 	}
 	results := []ApplyResult{}
+	wantDesc := map[int]string{}
 	toDelete := map[string][]aichat.TrashItem{}
 	var delOrder []ApplyResult
 	now := nowMs()
@@ -400,9 +401,13 @@ func ApplyInbox(db *gorm.DB, userID int, actions []ApplyAction) ([]ApplyResult, 
 				results = append(results, ApplyResult{Kind: a.Kind, ItemID: it.ID, Error: "没有描述内容"})
 				continue
 			}
-			db.Model(&models.ItemIcon{}).Where("id = ? AND user_id = ?", it.ID, userID).Update("description", desc)
+			if res := db.Model(&models.ItemIcon{}).Where("id = ? AND user_id = ?", it.ID, userID).Update("description", desc); res.Error != nil {
+				results = append(results, ApplyResult{Kind: a.Kind, ItemID: it.ID, Error: "写库失败"})
+				continue
+			}
 			db.Model(&models.HkFinding{}).Where("user_id = ? AND kind = 'desc' AND item_id = ?", userID, it.ID).Updates(map[string]any{"status": "applied", "updated_at": now})
 			results = append(results, ApplyResult{Kind: a.Kind, ItemID: it.ID, OK: true})
+			wantDesc[it.ID] = desc
 		case "dead", "dup", "stale":
 			toDelete[a.Kind] = append(toDelete[a.Kind], aichat.TrashItem{ID: it.ID, Title: it.Title, URL: it.URL})
 			delOrder = append(delOrder, ApplyResult{Kind: a.Kind, ItemID: it.ID, OK: true})
@@ -418,7 +423,28 @@ func ApplyInbox(db *gorm.DB, userID int, actions []ApplyAction) ([]ApplyResult, 
 			db.Model(&models.HkFinding{}).Where("user_id = ? AND item_id = ?", userID, x.ID).Updates(map[string]any{"status": "applied", "updated_at": now})
 		}
 	}
-	return append(results, delOrder...), nil
+	results = append(results, delOrder...)
+	// 2026-12-20 假成功统一机制：回读核对，没生效的改成 ✗（原来写了就算成功）
+	after, err := aichat.LoadPanel(db, userID, false)
+	for i := range results {
+		r := &results[i]
+		if !r.OK {
+			continue
+		}
+		it, alive := aichat.Item{}, false
+		if err == nil {
+			it, alive = after.ItemByID[r.ItemID]
+		}
+		switch {
+		case err != nil:
+			r.OK, r.Error = false, "没能回读核对，按未生效处理"
+		case r.Kind == "desc" && (!alive || strings.TrimSpace(it.Description) != strings.TrimSpace(wantDesc[r.ItemID])):
+			r.OK, r.Error = false, "回读核对：描述没有写进去"
+		case r.Kind != "desc" && alive:
+			r.OK, r.Error = false, "回读核对：站还在，没有删掉"
+		}
+	}
+	return results, nil
 }
 
 type DismissItem struct {

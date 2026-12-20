@@ -3,9 +3,8 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NButton, NCheckbox, NInput, useMessage } from 'naive-ui'
 import { AiStreamError, aiChatBrief, aiChatSession, aiChatSessions, aiChatStream, aiClaimProposal, aiDeleteSession, aiReportProposal, aiUndoProposal, isReadOnlyIntent } from '@/api/panel/aiChat'
 import type { AiChange, AiChatBrief, AiExecItem, AiProposal, AiSessionBrief, AiSite } from '@/api/panel/aiChat'
-import { batchGenerateDescriptions, deletes, edit, getSiteFavicon, moveBatch } from '@/api/panel/itemIcon'
+import { batchGenerateDescriptions } from '@/api/panel/itemIcon'
 // sun-panel 的分组接口；如果你的项目里名字不同，改这一行即可（只有“新建分组”用到）
-import { edit as editGroup } from '@/api/panel/itemIconGroup'
 import { useAuthStore } from '@/store'
 import { AUTH_ACTIVE_SESSION_CHANGED_EVENT } from '@/store/modules/auth/helper'
 import { clearAiChatLocalCache } from '@/utils/authCache'
@@ -103,7 +102,7 @@ function fabClick() {
 }
 
 // ---------------- 对话状态 ----------------
-interface ExecResult { index: number, ok: boolean, error?: string, undone?: boolean }
+interface ExecResult { index: number, ok: boolean, error?: string, undone?: boolean, undoError?: string }
 interface Msg {
   /** 稳定 id：渲染 key 和流式写回都按它找消息，数组被整体替换后也不会写错位置（QA r4 D2） */
   id?: string
@@ -133,6 +132,51 @@ function newId() {
   return `m${Date.now().toString(36)}${msgSeq}`
 }
 const input = ref('')
+// 快捷按钮一行横滑 + 左右箭头；输入框鼠标跟随高光
+const chipsEl = ref<HTMLElement | null>(null)
+const chipsLeft = ref(false)
+const chipsRight = ref(false)
+function updateChipArrows() {
+  const el = chipsEl.value
+  if (!el)
+    return
+  chipsLeft.value = el.scrollLeft > 2
+  chipsRight.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 2
+}
+function scrollChips(dir: number) {
+  const el = chipsEl.value
+  if (el)
+    el.scrollBy({ left: dir * Math.max(120, el.clientWidth * 0.6), behavior: 'smooth' })
+}
+function onChipsWheel(e: WheelEvent) {
+  const el = chipsEl.value
+  if (el && Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) {
+    el.scrollLeft += e.deltaY
+    e.preventDefault()
+  }
+}
+function onGlowMove(e: MouseEvent) {
+  const el = e.currentTarget as HTMLElement
+  const r = el.getBoundingClientRect()
+  el.style.setProperty('--mx', `${e.clientX - r.left}px`)
+  el.style.setProperty('--my', `${e.clientY - r.top}px`)
+  el.style.setProperty('--glow', '1')
+}
+function onGlowLeave(e: MouseEvent) {
+  (e.currentTarget as HTMLElement).style.setProperty('--glow', '0')
+}
+// 面板打开/尺寸变化时重算箭头（面板初始可能隐藏，宽度为 0）
+let chipsRO: ResizeObserver | undefined
+watch(chipsEl, (el) => {
+  chipsRO?.disconnect()
+  if (el && typeof ResizeObserver !== 'undefined') {
+    chipsRO = new ResizeObserver(updateChipArrows)
+    chipsRO.observe(el)
+  }
+  updateChipArrows()
+})
+onBeforeUnmount(() => chipsRO?.disconnect())
+
 const sending = ref(false)
 const elapsed = ref(0)
 let elapsedTimer: ReturnType<typeof setInterval> | undefined
@@ -331,7 +375,7 @@ function msgsFromServer(list: Array<{ role: 'user' | 'assistant', content: strin
       m.selected = meta.proposal.changes.map((c: AiChange) => c.index)
       m.pstate = st === 'pending' ? 'pending' : st === 'cancelled' ? 'cancelled' : 'done'
       if (Array.isArray(meta.proposalResults))
-        m.results = meta.proposalResults.map((x: any) => ({ index: x.index, ok: x.ok, error: x.error, undone: x.undone }))
+        m.results = meta.proposalResults.map((x: any) => ({ index: x.index, ok: x.ok, error: x.error, undone: x.undone, undoError: x.undoError }))
       if (st === 'executing')
         m.notice = meta.proposalRetry ? '这张卡执行到一半没有完成，可以再点一次确认（已生效的条目不会重复执行）' : STATUS_NOTICE.executing
       if (st === 'executing' && meta.proposalRetry)
@@ -544,63 +588,14 @@ function must(res: any, what: string) {
 /** 执行成功的条目，交给首页就地更新（不必等整表重新拉取） */
 interface LiveOp { op: string, itemId?: number, groupId?: number, fromGroupId?: number, item?: Record<string, any> }
 
+/**
+ * 前端只执行「批量补描述」（要逐轮调模型、显示进度；服务端 /result 再按数据库核对）。
+ * 其它操作一律由服务端执行并回读核对（claim execute）。2026-12-20 假成功根治：
+ * 原来 switch 没有 fill_icon 分支也没有 default，落空返回 undefined，调用方照样记 ✓——任何漏掉的操作都会重演。
+ * 现在：不认识的、本该服务端执行却没执行的，一律抛错记 ✗。
+ */
 async function execChange(c: AiChange, m: Msg, ops: LiveOp[]): Promise<Undo | undefined> {
-  const s = c.snapshot
   switch (c.op) {
-    case 'add': {
-      let src = ''
-      try {
-        // v3.5 #5：图标最多等 5 秒，抓不到就用文字图标，不拖慢添加
-        const fav: any = await Promise.race([getSiteFavicon(c.url || ''), sleep(5000).then(() => null)])
-        if (fav?.code === 0 && fav.data?.iconUrl)
-          src = fav.data.iconUrl
-      }
-      catch {}
-      const res = must(await edit({ id: 0, title: c.title || c.url || '', url: c.url || '', description: c.description || '', itemIconGroupId: c.groupId || 0, icon: { ...iconOf(), src } } as any), '添加')
-      const newId = Number(res.data?.id ?? 0)
-      ops.push({ op: 'add', itemId: newId || undefined, groupId: c.groupId })
-      return newId ? async () => { must(await deletes([newId]), '撤销添加') } : undefined
-    }
-    case 'delete': {
-      must(await deletes([c.itemId!]), '删除')
-      ops.push({ op: 'delete', itemId: c.itemId, groupId: s?.gid })
-      return s ? async () => { must(await edit({ id: 0, title: s.title, url: s.url, description: s.description, itemIconGroupId: s.gid, icon: iconOf(s.iconJson) } as any), '撤销删除') } : undefined
-    }
-    case 'move': {
-      must(await moveBatch([c.itemId!], c.groupId!), '移动')
-      ops.push({ op: 'move', itemId: c.itemId, groupId: c.groupId, fromGroupId: s?.gid })
-      return s ? async () => { must(await moveBatch([c.itemId!], s.gid), '撤销移动') } : undefined
-    }
-    case 'edit': {
-      if (!s)
-        throw new Error('缺少原始数据')
-      // claim 返回的 edit 已补齐整条记录（标题/网址/描述/分组），整条提交
-      must(await edit({ id: c.itemId, title: c.title ?? s.title, url: c.url ?? s.url, description: c.description ?? s.description, itemIconGroupId: c.groupId || s.gid, icon: iconOf(s.iconJson) } as any), '修改')
-      ops.push({ op: 'edit', itemId: c.itemId, groupId: c.groupId || s.gid })
-      return async () => { must(await edit({ id: c.itemId, title: s.title, url: s.url, description: s.description, itemIconGroupId: s.gid, icon: iconOf(s.iconJson) } as any), '撤销修改') }
-    }
-    case 'create_group': {
-      must(await editGroup({ title: c.title } as any), '新建分组')
-      ops.push({ op: 'create_group' })
-      return undefined
-    }
-    case 'fill_icon': {
-      if (!s)
-        throw new Error('缺少原始数据')
-      // 2026-12-20 假成功根治：此前没有这个分支，switch 落空后调用方照样记 ✓。
-      // 现在真抓图标写回整条记录；抓不到用文字图标。确认后 notifyItemsChanged 立刻刷新首页，不用手动刷新。
-      let src = ''
-      try {
-        const fav: any = await Promise.race([getSiteFavicon(s.url || ''), sleep(8000).then(() => null)])
-        if (fav?.code === 0 && fav.data?.iconUrl)
-          src = fav.data.iconUrl
-      }
-      catch {}
-      const icon = src ? { ...iconOf(), src } : letterIcon(s.title, s.url)
-      must(await edit({ id: c.itemId, title: s.title, url: s.url, description: s.description, itemIconGroupId: s.gid, icon } as any), '补图标')
-      ops.push({ op: 'fill_icon', itemId: c.itemId, groupId: s.gid })
-      return async () => { must(await edit({ id: c.itemId, title: s.title, url: s.url, description: s.description, itemIconGroupId: s.gid, icon: iconOf(s.iconJson) } as any), '撤销补图标') }
-    }
     case 'batch_fill': {
       let done = 0
       let failed = 0
@@ -619,16 +614,16 @@ async function execChange(c: AiChange, m: Msg, ops: LiveOp[]): Promise<Undo | un
           break
       }
       m.status = ''
+      ops.push({ op: 'batch_fill' })
+      // 部分成功不算 ✓（假成功 #6）：补上的已经写库，结果写清楚，状态记 ✗
       if (!done && remaining)
         throw new Error(`没补上（剩 ${remaining} 个，可能站打不开或模型没返回）`)
       if (failed || remaining)
-        message.warning(`补了 ${done} 个，失败 ${failed} 个，还剩 ${remaining} 个`)
-      ops.push({ op: 'batch_fill' })
+        throw new Error(`只补了 ${done} 个，失败 ${failed} 个，还剩 ${remaining} 个没补`)
       return undefined
     }
     default:
-      // 未知操作绝不假装成功（2026-12-20 fill_icon 假打勾教训）
-      throw new Error(`不认识的操作：${c.op}，没有执行`)
+      throw new Error(`「${c.op}」没有在服务端执行，前端不代为执行，面板没有改动`)
   }
 }
 
@@ -789,7 +784,7 @@ async function syncProposalStatus() {
         continue
       // 服务端记录的每条结果：另一个标签页确认的、刷新后，都显示 ✓/✗（QA r4 D-6b）
       if (x.results?.length && x.st !== 'pending')
-        m.results = x.results.map(r => ({ index: r.index, ok: r.ok, error: r.error, undone: r.undone }))
+        m.results = x.results.map(r => ({ index: r.index, ok: r.ok, error: r.error, undone: r.undone, undoError: (r as any).undoError }))
       applyServerStatus(m, x.st, x.retry)
     }
     saveMsgs()
@@ -854,9 +849,13 @@ async function confirmProposal(m: Msg) {
       const item = x.op === 'add' && x.itemId && c
         ? { id: x.itemId, title: c.title || c.url || '', url: c.url || '', description: c.description || '', itemIconGroupId: x.groupId, icon: letterIcon(c.title || '', c.url || '') }
         : undefined
+      if (x.op === 'fill_icon' && x.itemId && x.iconJson) {
+        // 补图标：服务端回读核对过的新图标，首页就地换上（不用刷新）
+        ops.push({ op: 'patch', itemId: x.itemId, groupId: x.groupId, item: { icon: iconOf(x.iconJson) } })
+        continue
+      }
       ops.push({ op: x.op, itemId: x.itemId, groupId: x.groupId, fromGroupId: x.fromGroupId, item })
-      if (x.op === 'add' && x.itemId && c)
-        fillFavicon(x.itemId, c)
+      // 新站的真图标由服务端后台补抓（只改 icon_json）；原来前端 fillFavicon 整条覆盖会清空内网地址/备注等
     }
     if (executed.some(x => x.ok)) {
       const pid = p.id
@@ -864,11 +863,18 @@ async function confirmProposal(m: Msg) {
         const r: any = await aiUndoProposal(pid)
         if (r?.code !== 0)
           throw new Error(r?.msg || '撤销失败')
+        const failed: string[] = []
         for (const u of r.data?.results ?? []) {
           const mine = m.results?.find(x => x.index === u.index)
-          if (mine && u.undone)
-            mine.undone = true
+          if (!mine || !mine.ok)
+            continue
+          mine.undone = !!u.undone
+          mine.undoError = u.undone ? undefined : (u.undoError || '没有撤回来')
+          if (!u.undone)
+            failed.push(mine.undoError!)
         }
+        if (failed.length)
+          throw new Error(`有 ${failed.length} 条没撤回来：${[...new Set(failed)].join('；')}`)
       } })
     }
   }
@@ -933,51 +939,31 @@ async function confirmProposal(m: Msg) {
   scrollBottom()
 }
 
-/** 服务端新建的站没有图标：后台补抓网站图标，失败不影响（只改这一条自己的图标，整条提交原字段） */
-async function fillFavicon(itemId: number, c: AiChange) {
-  try {
-    let src = ''
-    // v3.4：抓不到先等一下再试一次（偶发缺图标）；仍然没有就保留服务端给的文字图标
-    for (let i = 0; i < 2 && !src; i++) {
-      if (i)
-        await sleep(1500)
-      const fav: any = await getSiteFavicon(c.url || '').catch(() => null)
-      src = fav?.code === 0 ? (fav.data?.iconUrl || '') : ''
-    }
-    if (!src)
-      return
-    await edit({ id: itemId, title: c.title || c.url || '', url: c.url || '', description: c.description || '', itemIconGroupId: c.groupId || 0, icon: { ...iconOf(), src } } as any)
-    notifyItemsChanged([], true)
-  }
-  catch {}
-}
-
 async function undoProposal(m: Msg) {
   const undos = m.proposal ? undoMap.get(m.proposal) : undefined
   m.canUndo = false
   if (!undos?.length)
     return
-  let frontUndo = false
+  // 撤销只认服务端回读核对的结果：全部撤回才说「已撤销」，没撤回的逐条写清原因（原来无条件提示「已撤销」）
+  let failMsg = ''
   for (const u of [...undos].reverse()) {
     try {
       await u.undo()
-      if (u.index >= 0) {
-        frontUndo = true
-        const r = m.results?.find(x => x.index === u.index)
-        if (r)
-          r.undone = true
-      }
     }
     catch (e: any) {
-      message.error(e?.message || '撤销失败')
+      failMsg = e?.message || '撤销失败，面板没有变化'
     }
   }
-  if (frontUndo)
-    await reportResults(m, m.results ?? [])
   notifyItemsChanged()
   if (m.proposal)
     bcPost({ type: 'proposal', id: m.proposal.id, status: m.proposal.status || 'done', results: m.results })
-  message.success('已撤销')
+  if (failMsg) {
+    m.notice = `撤销没有全部完成：${failMsg}`
+    message.error(m.notice)
+  }
+  else {
+    message.success('已撤销')
+  }
   saveMsgs()
 }
 
@@ -985,7 +971,18 @@ async function cancelProposal(m: Msg) {
   if (!m.proposal || m.pstate !== 'pending')
     return
   m.pstate = 'cancelled'
-  await aiReportProposal(m.proposal.id, { cancelled: true }).catch(() => {})
+  // 取消失败要说清楚（原来 .catch 静默，卡片显示已取消、服务端仍是待确认）
+  let okCancel = false
+  try {
+    const r: any = await aiReportProposal(m.proposal.id, { cancelled: true })
+    okCancel = r?.code === 0
+  }
+  catch {}
+  if (!okCancel) {
+    m.pstate = 'pending'
+    m.notice = '取消没有同步到服务器（网络或登录问题），卡片仍是待确认，可以再点一次取消'
+    message.error(m.notice)
+  }
   saveMsgs()
 }
 
@@ -1090,7 +1087,7 @@ onBeforeUnmount(() => {
                 />
                 <span class="ai-chat-change-text">{{ c.text }}</span>
                 <span v-if="resultOf(m, c.index)" class="ai-chat-change-res" :class="{ bad: !resultOf(m, c.index)!.ok }">
-                  {{ resultOf(m, c.index)!.undone ? '已撤销' : resultOf(m, c.index)!.ok ? '✓' : `✗ ${resultOf(m, c.index)!.error || ''}` }}
+                  {{ resultOf(m, c.index)!.undone ? '已撤销' : resultOf(m, c.index)!.undoError ? `✓（撤销失败：${resultOf(m, c.index)!.undoError}）` : resultOf(m, c.index)!.ok ? '✓' : `✗ ${resultOf(m, c.index)!.error || ''}` }}
                 </span>
               </div>
               <div v-if="m.notice" class="ai-chat-notice">
@@ -1131,16 +1128,22 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
-      <div v-if="authStore.token" class="ai-chat-chips">
-        <button v-for="q in ['健康报告','检测死链','查重','帮我整理']" :key="q" @click="input = q; send()">{{ q }}</button>
-        <!-- v3.5 #35：回收站入口（系统设置里也有） -->
-        <button @click="openTrash">回收站</button>
+      <div v-if="authStore.token" class="ai-chat-chips-row">
+        <div ref="chipsEl" class="ai-chat-chips" @scroll.passive="updateChipArrows" @wheel="onChipsWheel">
+          <button v-for="q in ['健康报告','检测死链','查重','帮我整理']" :key="q" @click="input = q; send()">{{ q }}</button>
+          <!-- v3.5 #35：回收站入口（系统设置里也有） -->
+          <button @click="openTrash">回收站</button>
+        </div>
+        <div v-if="chipsLeft || chipsRight" class="ai-chat-chips-nav">
+          <button type="button" aria-label="向左" :disabled="!chipsLeft" @click="scrollChips(-1)">‹</button>
+          <button type="button" aria-label="向右" :disabled="!chipsRight" @click="scrollChips(1)">›</button>
+        </div>
       </div>
       <div v-if="queued" class="ai-chat-queued">
         已排队：「{{ queued.length > 24 ? `${queued.slice(0, 24)}…` : queued }}」，当前回答结束后自动发送
         <button class="ai-chat-mini" @click="queued = ''">取消排队</button>
       </div>
-      <div class="ai-chat-input">
+      <div class="ai-chat-input" @mousemove="onGlowMove" @mouseleave="onGlowLeave">
         <NInput
           v-model:value="input" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }"
           :placeholder="authStore.token ? '找站、贴网址添加、整理收藏…' : '找站、聊天、联网搜站…'" :maxlength="2000" show-count
@@ -1224,7 +1227,7 @@ onBeforeUnmount(() => {
 .ai-chat-action-btns { margin-top: 8px; display: flex; gap: 8px; }
 .ai-chat-done { margin-top: 6px; color: #00876f; font-size: 13px; font-weight: 600; }
 .ai-chat-queued { padding: 4px 10px 0; font-size: 12px; opacity: .75; display: flex; gap: 8px; align-items: center; }
-.ai-chat-chips { display:flex; gap:6px; padding:6px 10px 0; flex-wrap:wrap; } .ai-chat-chips button { border:1px solid rgba(124,92,255,.4); background:rgba(124,92,255,.12); color:inherit; border-radius:999px; padding:3px 10px; font-size:12px; cursor:pointer; }
+.ai-chat-chips { display:flex; gap:6px; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; flex:1; min-width:0; } .ai-chat-chips::-webkit-scrollbar { display:none; } .ai-chat-chips button { flex:0 0 auto; white-space:nowrap; } .ai-chat-chips button { border:1px solid rgba(124,92,255,.4); background:rgba(124,92,255,.12); color:inherit; border-radius:999px; padding:3px 10px; font-size:12px; cursor:pointer; }
 .ai-chat-input {
   display: flex; gap: 8px; padding: 11px 12px; align-items: flex-end;
   border-top: 1px solid rgba(255,255,255,.45);
@@ -1246,7 +1249,7 @@ onBeforeUnmount(() => {
   .ai-chat-bubble { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.14); }
   .ai-chat-hit { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.12); }
   .ai-chat-hit:hover { background: rgba(255,255,255,.16); }
-  .ai-chat-chips { display:flex; gap:6px; padding:6px 10px 0; flex-wrap:wrap; } .ai-chat-chips button { border:1px solid rgba(124,92,255,.4); background:rgba(124,92,255,.12); color:inherit; border-radius:999px; padding:3px 10px; font-size:12px; cursor:pointer; }
+  .ai-chat-chips { display:flex; gap:6px; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; flex:1; min-width:0; } .ai-chat-chips::-webkit-scrollbar { display:none; } .ai-chat-chips button { flex:0 0 auto; white-space:nowrap; } .ai-chat-chips button { border:1px solid rgba(124,92,255,.4); background:rgba(124,92,255,.12); color:inherit; border-radius:999px; padding:3px 10px; font-size:12px; cursor:pointer; }
 .ai-chat-input { background: rgba(255,255,255,.05); border-top-color: rgba(255,255,255,.12); }
   .ai-chat-head-btns { display: flex; gap: 8px; align-items: center; }
 .ai-chat-close { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.18); }
@@ -1294,4 +1297,17 @@ onBeforeUnmount(() => {
   .ai-md :deep(pre) { background: rgba(255,255,255,.08); }
   .ai-chat-change.delete .ai-chat-change-text { color: #ff8a80; }
 }
+
+.ai-chat-chips-row { display:flex; align-items:center; gap:8px; padding:6px 12px 0; }
+.ai-chat-chips-nav { display:flex; gap:4px; flex:0 0 auto; }
+.ai-chat-chips-nav button { width:24px; height:24px; border-radius:50%; border:1px solid rgba(124,92,255,.35); background:rgba(124,92,255,.14); color:inherit; cursor:pointer; line-height:1; font-size:15px; }
+.ai-chat-chips-nav button:disabled { opacity:.3; cursor:default; }
+.ai-chat-input { position:relative; margin:8px 10px 10px; border-radius:16px; border:1px solid rgba(255,255,255,.4); border-top:1px solid rgba(255,255,255,.4); background: radial-gradient(220px circle at var(--mx,50%) var(--my,50%), rgba(255,255,255,calc(.22 * var(--glow,0))), transparent 70%), rgba(255,255,255,.28); box-shadow: inset 0 1px 0 rgba(255,255,255,.5); transition: border-color .2s; }
+.ai-chat-input::before { content:''; position:absolute; inset:-1px; border-radius:inherit; padding:1px; pointer-events:none; background: radial-gradient(160px circle at var(--mx,50%) var(--my,50%), rgba(255,255,255,calc(.9 * var(--glow,0))), transparent 70%); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+.ai-chat-input > * { position:relative; }
+@media (prefers-color-scheme: dark) {
+  .ai-chat-input { border-color: rgba(255,255,255,.14); background: radial-gradient(220px circle at var(--mx,50%) var(--my,50%), rgba(255,255,255,calc(.1 * var(--glow,0))), transparent 70%), rgba(255,255,255,.05); box-shadow: inset 0 1px 0 rgba(255,255,255,.12); }
+  .ai-chat-input::before { background: radial-gradient(160px circle at var(--mx,50%) var(--my,50%), rgba(255,255,255,calc(.55 * var(--glow,0))), transparent 70%); }
+}
+@media (hover: none) { .ai-chat-input::before { display:none; } }
 </style>

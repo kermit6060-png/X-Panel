@@ -27,8 +27,25 @@ import (
 	"gorm.io/gorm"
 )
 
-// ServerExecOps 服务端执行的操作
-var ServerExecOps = map[string]bool{"add": true, "delete": true, "move": true, "edit": true}
+// ServerExecOps 服务端执行的操作。2026-12-20：补图标、新建分组也改由服务端执行并回读核对
+// （此前补图标在前端 execChange 里没有分支也没有 default，落空照样记 ✓——「Waline 补图标 ✓ 刷新仍破图」）。
+var ServerExecOps = map[string]bool{"add": true, "delete": true, "move": true, "edit": true, "fill_icon": true, "create_group": true, "ignore_link": true}
+
+// FrontExecOps 仍由前端驱动、服务端在 /result 里按数据库核对的操作（批量补描述要逐轮调模型，前端显示进度）
+var FrontExecOps = map[string]bool{"batch_fill": true}
+
+// KnownOp 确认卡认得的操作。不认识的一律 ✗「没有执行」，绝不当成功（统一机制，不靠逐个补分支）
+func KnownOp(op string) bool { return ServerExecOps[op] || FrontExecOps[op] }
+
+// SiteIconFetcher 由 panel 包注入（复用手动「站点图标→获取」的 fetchSiteIconCandidates→downloadSiteIcon）：
+// 抓站点图标、下载落盘到本地，返回本地 src（/uploads/...）。找不到返回 ""。不注入时补图标一律 ✗。
+var SiteIconFetcher func(userID int, siteURL string) (string, error)
+
+// LocalIconExists 由 panel 包注入：本地图标文件是否真的落盘（核对补图标用）；nil 时只核对 src
+var LocalIconExists func(src string) bool
+
+// ErrNoSiteIcon 抓不到图标：明确失败，不拿文字图标冒充
+const ErrNoSiteIcon = "这个站没找到图标，没有改动"
 
 // UndoWindowMs 撤销的服务端时限（前端按钮显示 10 秒，这里留余量给网络）
 const UndoWindowMs = 2 * 60 * 1000
@@ -42,6 +59,10 @@ type ExecItem struct {
 	ItemID      int    `json:"itemId,omitempty"`
 	GroupID     int    `json:"groupId,omitempty"`
 	FromGroupID int    `json:"fromGroupId,omitempty"`
+	// IconJSON 补图标写进库里的新图标（回读核对过），前端据此就地更新首页，不用刷新
+	IconJSON string `json:"iconJson,omitempty"`
+	// Title 新建分组的标题（前端就地显示）
+	Title string `json:"title,omitempty"`
 }
 
 // ErrForeignChange 卡片之外的站被改动：整批回滚
@@ -120,6 +141,8 @@ func nextSort(tx *gorm.DB, userID, gid int) int {
 // 返回每条的结果；整批回滚时返回 error（所有条目都没生效）。
 func ExecuteChanges(db *gorm.DB, userID int, changes []PublicChange) ([]ExecItem, error) {
 	var out []ExecItem
+	// 补图标要联网抓图，放在事务外先做（并发、每站有超时）；事务里只写 icon_json 一列
+	icons, iconErrs := prefetchIcons(db, userID, changes)
 	err := db.Transaction(func(tx *gorm.DB) error {
 		out = out[:0]
 		before, err := snapshotItems(tx, userID)
@@ -130,7 +153,7 @@ func ExecuteChanges(db *gorm.DB, userID int, changes []PublicChange) ([]ExecItem
 		created := map[int]bool{}
 		for _, pc := range changes {
 			c := pc.Change
-			if !ServerExecOps[c.Op] {
+			if FrontExecOps[c.Op] {
 				continue
 			}
 			r := ExecItem{Index: pc.Index, Op: c.Op}
@@ -219,6 +242,63 @@ func ExecuteChanges(db *gorm.DB, userID int, changes []PublicChange) ([]ExecItem
 					r.GroupID = c.Snapshot.GID
 				}
 				// 修改不允许改分组：分组不在 touched 里也没关系，核对时分组必须不变
+			case "fill_icon":
+				src := icons[pc.Index]
+				if src == "" {
+					r.Error = orDefault(iconErrs[pc.Index], ErrNoSiteIcon)
+					break
+				}
+				var cur models.ItemIcon
+				if err := tx.Select("id", "icon_json").Where("id = ? AND user_id = ?", c.ItemID, userID).Limit(1).Find(&cur).Error; err != nil {
+					return err
+				}
+				if cur.ID == 0 {
+					r.Error = "站已经不在了"
+					break
+				}
+				nj := iconJSONWithSrc(cur.IconJson, src)
+				// 只改 icon_json 一列：标题/网址/描述/内网地址/备注/打开方式/置顶等一概不碰
+				res := tx.Model(&models.ItemIcon{}).Where("id = ? AND user_id = ?", c.ItemID, userID).Update("icon_json", nj)
+				if res.Error != nil {
+					return res.Error
+				}
+				if res.RowsAffected != 1 {
+					r.Error = "站已经不在了"
+					break
+				}
+				r.OK, r.ItemID, r.IconJSON = true, c.ItemID, nj
+				if c.Snapshot != nil {
+					r.GroupID = c.Snapshot.GID
+				}
+			case "create_group":
+				title := strings.TrimSpace(deref(c.Title))
+				if title == "" {
+					r.Error = "分组名为空"
+					break
+				}
+				var n int64
+				tx.Model(&models.ItemIconGroup{}).Where("user_id = ? AND title = ?", userID, title).Count(&n)
+				if n > 0 {
+					r.Error = fmt.Sprintf("分组「%s」已存在", title)
+					break
+				}
+				g := models.ItemIconGroup{Title: title, UserId: uint(userID), Sort: 9999, GroupType: "website"}
+				if err := tx.Create(&g).Error; err != nil {
+					return err
+				}
+				r.OK, r.GroupID, r.Title = true, int(g.ID), title
+			case "ignore_link":
+				var n int64
+				tx.Model(&models.ItemIcon{}).Where("id = ? AND user_id = ?", c.ItemID, userID).Count(&n)
+				if n != 1 {
+					r.Error = "站已经不在了"
+					break
+				}
+				SetLinkIgnored(tx, userID, c.ItemID, true)
+				r.OK, r.ItemID = true, c.ItemID
+			default:
+				// 不认识的操作：明确失败，不写库
+				r.Error = fmt.Sprintf("不认识的操作「%s」，没有执行", c.Op)
 			}
 			out = append(out, r)
 		}
@@ -277,9 +357,9 @@ func mergeResults(old, add []ResultItem) []ResultItem {
 	}
 	for _, r := range add {
 		if k, ok := byIdx[r.Index]; ok {
-			// 已有服务端执行记录的条目：保留 itemId，前端回报只能补充 undone
-			if out[k].ItemID != 0 && r.ItemID == 0 {
-				r.ItemID = out[k].ItemID
+			// 服务端执行并核对过的条目：前端回报一律不能改（防止前端把 ✗ 报成 ✓、或自称已撤销）
+			if out[k].Server {
+				continue
 			}
 			out[k] = r
 		} else {
@@ -325,48 +405,84 @@ func (s *Service) Undo(who Identity, id string) ([]ResultItem, error) {
 	}
 	p := GetProposal(s.DB, id, who.UserID)
 	results := storedResults(s.DB, id, who.UserID)
+	todo := map[int]bool{} // 本次要撤销的条目（results 下标）
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
 		for i, r := range results {
 			if !r.OK || r.Undone || r.Index < 0 || r.Index >= len(p.Changes) {
 				continue
 			}
 			c := p.Changes[r.Index]
+			results[i].UndoError = ""
+			var res *gorm.DB
 			switch c.Op {
 			case "add":
-				if r.ItemID > 0 {
-					if err := tx.Where("id = ? AND user_id = ?", r.ItemID, who.UserID).Delete(&models.ItemIcon{}).Error; err != nil {
-						return err
-					}
+				if r.ItemID <= 0 {
+					results[i].UndoError = "没有记录新站 id，没法撤销"
+					continue
 				}
+				res = tx.Where("id = ? AND user_id = ?", r.ItemID, who.UserID).Delete(&models.ItemIcon{})
 			case "delete":
-				if err := tx.Unscoped().Model(&models.ItemIcon{}).Where("id = ? AND user_id = ?", c.ItemID, who.UserID).Update("deleted_at", nil).Error; err != nil {
-					return err
+				res = tx.Unscoped().Model(&models.ItemIcon{}).Where("id = ? AND user_id = ?", c.ItemID, who.UserID).Update("deleted_at", nil)
+				if res.Error == nil {
+					tx.Where("user_id = ? AND item_id = ?", who.UserID, c.ItemID).Delete(&models.SmartTrash{})
 				}
-				tx.Where("user_id = ? AND item_id = ?", who.UserID, c.ItemID).Delete(&models.SmartTrash{})
-			case "move":
-				if c.Snapshot != nil {
-					if err := tx.Model(&models.ItemIcon{}).Where("id = ? AND user_id = ?", c.ItemID, who.UserID).Update("item_icon_group_id", c.Snapshot.GID).Error; err != nil {
-						return err
-					}
+			case "move", "edit", "fill_icon":
+				if c.Snapshot == nil {
+					results[i].UndoError = "没有改动前的快照，没法撤销"
+					continue
 				}
-			case "edit":
-				if c.Snapshot != nil {
-					if err := tx.Model(&models.ItemIcon{}).Where("id = ? AND user_id = ?", c.ItemID, who.UserID).
-						Updates(map[string]any{"title": c.Snapshot.Title, "url": c.Snapshot.URL, "description": c.Snapshot.Description}).Error; err != nil {
-						return err
-					}
+				up := map[string]any{"item_icon_group_id": c.Snapshot.GID}
+				if c.Op == "edit" {
+					up = map[string]any{"title": c.Snapshot.Title, "url": c.Snapshot.URL, "description": c.Snapshot.Description}
+				} else if c.Op == "fill_icon" {
+					up = map[string]any{"icon_json": c.Snapshot.IconJSON} // 只恢复图标这一列的快照
 				}
+				res = tx.Model(&models.ItemIcon{}).Where("id = ? AND user_id = ?", c.ItemID, who.UserID).Updates(up)
+			case "ignore_link":
+				SetLinkIgnored(tx, who.UserID, c.ItemID, false)
+				todo[i] = true
+				continue
+			case "create_group":
+				var n int64
+				tx.Model(&models.ItemIcon{}).Where("user_id = ? AND item_icon_group_id = ?", who.UserID, r.GroupID).Count(&n)
+				if r.GroupID <= 0 || n > 0 {
+					results[i].UndoError = "分组里已经有站了，没有撤销新建分组"
+					continue
+				}
+				res = tx.Where("id = ? AND user_id = ?", r.GroupID, who.UserID).Delete(&models.ItemIconGroup{})
 			default:
-				continue // 新建分组、批量补描述不撤销
+				results[i].UndoError = "这一条不支持撤销"
+				continue
 			}
-			results[i].Undone = true
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 && c.Op != "edit" && c.Op != "fill_icon" {
+				results[i].UndoError = "站或分组已经变了，没有撤回来"
+				continue
+			}
+			todo[i] = true
 		}
-		b, _ := json.Marshal(results)
-		return tx.Model(&models.AiProposal{}).Where("id = ? AND user_id = ?", id, who.UserID).Update("results", string(b)).Error
+		return nil
 	})
 	if err != nil {
-		return nil, ErrUserFacing{"撤销失败：" + runeSlice(err.Error(), 80)}
+		return nil, ErrUserFacing{"撤销失败，面板没有变化：" + runeSlice(err.Error(), 80)}
 	}
+	// 回读核对：只有确实回到改动前的条目才标「已撤销」
+	after, _ := LoadPanel(s.DB, who.UserID, false)
+	ignored := IgnoredLinkIDs(s.DB, who.UserID)
+	for i := range results {
+		if !todo[i] {
+			continue
+		}
+		if why := verifyUndo(after, ignored, p.Changes[results[i].Index], results[i]); why != "" {
+			results[i].UndoError = why
+			continue
+		}
+		results[i].Undone = true
+	}
+	b, _ := json.Marshal(results)
+	s.DB.Model(&models.AiProposal{}).Where("id = ? AND user_id = ?", id, who.UserID).Update("results", string(b))
 	return results, nil
 }
 

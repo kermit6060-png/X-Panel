@@ -2,6 +2,7 @@ package aichat
 
 import (
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -94,12 +95,38 @@ func (d *PanelData) ToRef(it Item) SiteRef {
 	return SiteRef{ID: it.ID, Title: it.Title, URL: it.URL, Description: it.Description, GroupID: it.GID, GroupName: d.GroupNames[it.GID]}
 }
 
-func HasIcon(it Item) bool {
+// HasIcon 口径与首页渲染（ItemIcon 组件）一致，π 版 hasIcon 同口径（2026-12-20 统一）：
+//   - itemType 1（文字图标）：text 非空才算有
+//   - itemType 2（图片）：src 非空才算有（缺 itemType 但有 src 的历史数据也按图片算）
+//   - itemType 3（在线 Iconify）：text 非空才算有
+//
+// 原来「src 或 text 任一非空就算有」：itemType=2 只有 text、或 itemType=1 只有 src 的站，首页显示的是空占位，
+// 体检却说有图标，补图标卡也不会出现；补图标“成功”的核对也会被一个文字占位糊弄过去。
+func HasIcon(it Item) bool { return IconJSONHasIcon(it.IconJSON) }
+
+// IconJSONHasIcon 见 HasIcon
+func IconJSONHasIcon(raw string) bool {
 	var ic map[string]any
-	if json.Unmarshal([]byte(orDefault(it.IconJSON, "{}")), &ic) != nil {
+	if json.Unmarshal([]byte(orDefault(raw, "{}")), &ic) != nil || ic == nil {
 		return false
 	}
-	return truthy(ic["src"]) || truthy(ic["text"])
+	src, _ := ic["src"].(string)
+	text, _ := ic["text"].(string)
+	src, text = strings.TrimSpace(src), strings.TrimSpace(text)
+	t := 0
+	switch v := ic["itemType"].(type) {
+	case float64:
+		t = int(v)
+	case string:
+		fmt.Sscanf(v, "%d", &t)
+	}
+	switch t {
+	case 1, 3:
+		return text != ""
+	case 2:
+		return src != ""
+	}
+	return src != ""
 }
 
 func orDefault(s, def string) string {

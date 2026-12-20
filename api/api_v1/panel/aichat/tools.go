@@ -400,6 +400,8 @@ func RunTool(t *ToolCtx, name, rawArgs string) J {
 				rep.Blocked = append(rep.Blocked, entry(it, h, class, reason))
 			case LinkCert:
 				rep.CertWarn = append(rep.CertWarn, entry(it, h, class, reason))
+			case LinkOK:
+				rep.OKCount++
 			}
 		}
 		rep.Checked += ignoredN

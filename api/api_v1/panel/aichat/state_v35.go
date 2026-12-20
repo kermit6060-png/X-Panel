@@ -32,6 +32,8 @@ type ConvState struct {
 	Pending    string
 	PendingDup *PendingDup
 	PendingAdd *PendingAdd
+	// LastTopic 上一条助手消息的话题 key（例如 linkcheck：上一轮是死链报告，追问时按检测数据回答）
+	LastTopic string
 	// LastProposalID 上一条助手消息出的卡（“好的确认”时提示去点卡片上的按钮）
 	LastProposalID string
 	// LastSingle 最近 4 条助手消息里，最近一条只提到一个站的那条（“刚才那个”）
@@ -74,6 +76,7 @@ func LoadConvState(db *gorm.DB, sessionID string) ConvState {
 			st.PendingDup = m.PendingDup
 			st.PendingAdd = m.PendingAdd
 			st.LastProposalID = m.ProposalID
+			st.LastTopic = m.Topic
 		}
 		l := m.Listed
 		if len(l) == 0 {

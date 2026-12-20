@@ -84,15 +84,27 @@ func changeApplied(db *gorm.DB, userID int, d *PanelData, c Change) int {
 		}
 		return appliedNo
 	case "fill_icon":
+		// 补图标：要有图（HasIcon 统一口径）且是落在本地的图片；文字图标、外链都不算补好
 		if it, ok := d.ItemByID[c.ItemID]; ok {
-			if HasIcon(it) {
+			if HasIcon(it) && isLocalIconSrc(iconSrc(it.IconJSON)) && (LocalIconExists == nil || LocalIconExists(iconSrc(it.IconJSON))) {
 				return appliedYes
 			}
 			return appliedNo
 		}
 		return appliedUnknown
+	case "ignore_link":
+		if IgnoredLinkIDs(db, userID)[c.ItemID] {
+			return appliedYes
+		}
+		return appliedNo
+	case "batch_fill":
+		// 批量补描述：网站导航站全部有描述才算生效；还有缺的就是没补完（部分成功不算 ✓，假成功 #6）
+		if len(d.ComputeHealth().NoDescription) == 0 {
+			return appliedYes
+		}
+		return appliedNo
 	}
-	return appliedUnknown // batch_fill：没法从数据上判断
+	return appliedUnknown // 不认识的操作：核对不了
 }
 
 // ReconcileProposal 卡停在 executing 时按数据库核对；全部生效就由服务端记成 done。返回（可能更新过的）卡。

@@ -1,7 +1,7 @@
 import { get, post } from '@/utils/request'
 import { useAuthStore } from '@/store'
 
-export type AiChangeOp = 'add' | 'delete' | 'move' | 'edit' | 'create_group' | 'batch_fill' | 'fill_icon'
+export type AiChangeOp = 'add' | 'delete' | 'move' | 'edit' | 'create_group' | 'batch_fill' | 'fill_icon' | 'ignore_link'
 
 export interface AiChange {
   index: number
@@ -101,6 +101,10 @@ export interface AiExecItem {
   itemId?: number
   groupId?: number
   fromGroupId?: number
+  /** 补图标：服务端写进库并回读核对过的新图标（前端据此就地更新首页，不用刷新） */
+  iconJson?: string
+  /** 新建分组的标题 */
+  title?: string
 }
 
 export interface AiClaimResult {
@@ -111,14 +115,14 @@ export interface AiClaimResult {
   status?: string
 }
 
-/** execute=true：添加/删除/移动/修改由服务端在一个事务里执行，前端只做新建分组、批量补描述 */
+/** execute=true：除批量补描述外的全部操作（添加/删除/移动/修改/补图标/新建分组/忽略检测）都由服务端在一个事务里执行并回读核对 */
 export function aiClaimProposal(id: string, indexes: number[], execute = true) {
   return post<AiClaimResult>({ url: `/panel/ai/proposal/${id}/claim`, data: { indexes, execute } })
 }
 
 /** 撤销服务端执行过的改动（删除的站原样恢复） */
 export function aiUndoProposal(id: string) {
-  return post<{ results: Array<{ index: number, ok: boolean, error?: string, undone?: boolean, itemId?: number }> }>({ url: `/panel/ai/proposal/${id}/undo`, data: {} })
+  return post<{ results: Array<{ index: number, ok: boolean, error?: string, undone?: boolean, undoError?: string, itemId?: number }> }>({ url: `/panel/ai/proposal/${id}/undo`, data: {} })
 }
 
 export function aiReportProposal(id: string, data: { cancelled?: boolean, results?: Array<{ index: number, ok: boolean, error?: string, undone?: boolean }> }) {

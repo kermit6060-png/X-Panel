@@ -27,9 +27,9 @@ type ValidateCtx struct {
 const TaintReason = "本轮读取过外部网页或搜索结果，为防注入，删除/移动/修改不能在同一轮生成确认卡；请让用户单独再发一条消息说明要改什么"
 
 // taintBlockedOps 被污染的一轮不接受的操作。add / create_group / batch_fill 仍可（添加前本来就要 inspect_url）
-var taintBlockedOps = map[string]bool{"delete": true, "move": true, "edit": true, "fill_icon": true}
+var taintBlockedOps = map[string]bool{"delete": true, "move": true, "edit": true, "fill_icon": true, "ignore_link": true}
 
-var validOps = map[string]bool{"add": true, "delete": true, "move": true, "edit": true, "create_group": true, "batch_fill": true, "fill_icon": true}
+var validOps = map[string]bool{"add": true, "delete": true, "move": true, "edit": true, "create_group": true, "batch_fill": true, "fill_icon": true, "ignore_link": true}
 
 var reCtrl = regexp.MustCompile(`[\x00-\x1F\x7F]`)
 
@@ -152,7 +152,7 @@ func ValidateChanges(rawList any, ctx ValidateCtx) (accepted []Change, rejected 
 		if hasItem {
 			snap = &Snapshot{Title: item.Title, URL: item.URL, Description: item.Description, GID: item.GID, GroupName: d.GroupNames[item.GID], IconJSON: item.IconJSON}
 		}
-		if c.Op == "delete" || c.Op == "move" || c.Op == "edit" || c.Op == "fill_icon" {
+		if c.Op == "delete" || c.Op == "move" || c.Op == "edit" || c.Op == "fill_icon" || c.Op == "ignore_link" {
 			// v3.4：模型给的 item_id 不可信（弱模型会编 id）。有站名时以站名为准核对/修复 id。
 			if fixed, why := repairItemID(d, c, item, hasItem); why != "" {
 				reject(why)
@@ -281,6 +281,10 @@ func ValidateChanges(rawList any, ctx ValidateCtx) (accepted []Change, rejected 
 			}
 			mark(item.ID, "fill_icon")
 			accepted = append(accepted, Change{Op: "fill_icon", ItemID: item.ID, Title: strp(item.Title), Snapshot: snap})
+		case "ignore_link":
+			// 2026-12-20：用户确认能打开的站标记「忽略检测」（死链检测走服务器网络/代理，和用户浏览器不同）
+			mark(item.ID, "ignore_link")
+			accepted = append(accepted, Change{Op: "ignore_link", ItemID: item.ID, Title: strp(item.Title), Snapshot: snap})
 		case "batch_fill":
 			if batchFill {
 				reject("批量补描述只需要一条")
@@ -327,6 +331,12 @@ func DescribeChange(c Change) string {
 		return fmt.Sprintf("修改《%s》：%s", t, strings.Join(parts, "，"))
 	case "create_group":
 		return fmt.Sprintf("新建分组「%s」", deref(c.Title))
+	case "ignore_link":
+		t := deref(c.Title)
+		if t == "" && c.Snapshot != nil {
+			t = c.Snapshot.Title
+		}
+		return fmt.Sprintf("把《%s》标记为「忽略检测」（以后不再算死链）", t)
 	case "fill_icon":
 		t := deref(c.Title)
 		if t == "" && c.Snapshot != nil {
