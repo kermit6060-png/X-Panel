@@ -580,6 +580,9 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 	if !direct {
 		if r, ok := AnswerWhatIs(workText, refs, data); ok {
 			finish("pre:what_is", r)
+		} else if r, ok := AnswerWhichGroup(workText, refs, data); ok {
+			// 2026-12-21 实测：「它在哪个分组」整句复读上一轮介绍
+			finish("pre:which_group", r)
 		} else if len(refs) == 1 && IsEnglishWhatIs(workText) {
 			// v3.5 #34：「what about the second one?」用库里存的信息直接回答
 			if it, ok := data.ItemByID[refs[0].ID]; ok {
@@ -1080,6 +1083,8 @@ func (s *Service) Turn(ctx context.Context, in TurnInput, emit func(event string
 	if !direct {
 		// 模型编 id / 重复列站刷屏护栏（2026-12-19 实测，合并时恢复）
 		reply = CapIDListLines(reply, tc.Data)
+		// 2026-12-21 实测：回答露出内部编号「（#129）」「（#7）」
+		reply = StripInternalIDs(reply)
 		// 模型回答里重复的链接行只留一行（QA r3 #5）
 		reply = DedupeLinkLines(reply)
 		// 2026-12-20：没检测却说“均能正常访问 / 浏览器打开没问题”的句子删掉（模型没有浏览器，也没测那些站）

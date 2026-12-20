@@ -21,6 +21,7 @@ var (
 	reDirectDelete2 = regexp.MustCompile(`^(?:请|麻烦)?(?:帮我|给我)?把\s*(.+?)\s*(?:删除|删掉|删了|移除|去掉)(?:吧|掉)?$`)
 	// v3.5 #16：「《X》删掉」「Netflix 删了吧」（指代解析后、或直接说站名）
 	reDirectDelete3 = regexp.MustCompile(`^(.+?)\s*(?:删除|删掉|删了|移除|去掉)(?:吧|掉|了)?$`)
+	reDirectFillIcon = regexp.MustCompile(`^(?:请|麻烦)?(?:帮我|给我)?(?:给|帮|替)?\s*(.+?)\s*(?:补|加|配|抓|获取|换)(?:个|一下|上|一个)?(?:网站|站点)?图标(?:吧)?$`)
 	reDirectMove    = regexp.MustCompile(`^(?:请|麻烦)?(?:帮我|给我)?(?:把)?\s*(.+?)\s*(?:移到|移动到|挪到|放到|转到|移去)\s*(.+?)$`)
 	reNameSplit     = regexp.MustCompile(`\s*[、，,；;]\s*|\s+和\s+|\s+以及\s+`)
 	reTrailPunct    = regexp.MustCompile(`[。！!？?\s]+$`)
@@ -91,6 +92,21 @@ func directWrite(d *PanelData, text string) (map[string]any, string, string) {
 	t := strings.TrimSpace(reTrailPunct.ReplaceAllString(NormalizeIntentText(text), ""))
 	if t == "" || runeLen(t) > 80 || strings.ContainsAny(t, "\n") || reBulkWords.MatchString(t) {
 		return nil, "", ""
+	}
+	// 「给 X 补图标」：直出确认卡，执行时走手动获取图标的流程，抓不到标 ✗
+	if m := reDirectFillIcon.FindStringSubmatch(t); m != nil {
+		var changes []any
+		for _, n := range reNameSplit.Split(m[1], -1) {
+			it, ok := findItemByName(d, cleanName(n))
+			if !ok {
+				return nil, "", ""
+			}
+			changes = append(changes, map[string]any{"op": "fill_icon", "item_id": float64(it.ID)})
+		}
+		if len(changes) == 0 {
+			return nil, "", ""
+		}
+		return map[string]any{"summary": "补图标", "changes": changes}, "", ""
 	}
 	if m := reDirectMove.FindStringSubmatch(t); m != nil {
 		names := reNameSplit.Split(m[1], -1)

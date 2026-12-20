@@ -104,6 +104,23 @@ func (d *PanelData) ToRef(it Item) SiteRef {
 // 体检却说有图标，补图标卡也不会出现；补图标“成功”的核对也会被一个文字占位糊弄过去。
 func HasIcon(it Item) bool { return IconJSONHasIcon(it.IconJSON) }
 
+// HasImageIcon 真正的图片图标（字母/文字图标不算）。补图标只看这个：字母图标不算“已经有图标”
+func HasImageIcon(it Item) bool {
+	var ic map[string]any
+	if json.Unmarshal([]byte(orDefault(it.IconJSON, "{}")), &ic) != nil || ic == nil {
+		return false
+	}
+	src, _ := ic["src"].(string)
+	t := 0
+	switch v := ic["itemType"].(type) {
+	case float64:
+		t = int(v)
+	case string:
+		fmt.Sscanf(v, "%d", &t)
+	}
+	return t != 1 && t != 3 && strings.TrimSpace(src) != ""
+}
+
 // IconJSONHasIcon 见 HasIcon
 func IconJSONHasIcon(raw string) bool {
 	var ic map[string]any

@@ -275,8 +275,8 @@ func ValidateChanges(rawList any, ctx ValidateCtx) (accepted []Change, rejected 
 			newGroupNames[t] = true
 			accepted = append(accepted, Change{Op: "create_group", Title: strp(t)})
 		case "fill_icon":
-			if HasIcon(item) {
-				reject(fmt.Sprintf("《%s》已经有图标", item.Title))
+			if HasImageIcon(item) {
+				reject(fmt.Sprintf("《%s》已经有图片图标", item.Title))
 				continue
 			}
 			mark(item.ID, "fill_icon")

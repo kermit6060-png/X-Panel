@@ -338,3 +338,37 @@ func AnswerWhatIs(rewritten string, refs []MetaSite, d *PanelData) (string, bool
 	}
 	return fmt.Sprintf("%s：%s（在「%s」分组）", MdLink(it.Title, it.URL), strings.TrimSpace(it.Description), d.GroupNames[it.GID]), true
 }
+
+var reWhichGroup = regexp.MustCompile(`(?:哪个|哪一个|什么|哪)(?:分组|组)|在哪(?:里|儿)?[？?。]*$|放在哪|归在哪`)
+
+// AnswerWhichGroup 「它在哪个分组」：指代解析成单个站 → 只答分组（不复读上一轮整张介绍）
+func AnswerWhichGroup(rewritten string, refs []MetaSite, d *PanelData) (string, bool) {
+	t := strings.TrimSpace(rewritten)
+	if len(refs) != 1 || d == nil || runeLen(t) > 30 || !reWhichGroup.MatchString(t) || reWriteIntent.MatchString(t) {
+		return "", false
+	}
+	it, ok := d.ItemByID[refs[0].ID]
+	if !ok {
+		return "", false
+	}
+	return fmt.Sprintf("%s 在「%s」分组。", MdLink(it.Title, it.URL), d.GroupNames[it.GID]), true
+}
+
+var reInternalIDParen = regexp.MustCompile(`\s*[（(]\s*(?:id\s*[=:：]?\s*)?#?\d+\s*[)）]`)
+var reInternalIDBare = regexp.MustCompile(`(^|[\s，,、。：:《「])#\d+\b\s*`)
+
+// StripInternalIDs 回答里不露内部编号（「QA-测试站（#129）」「#7」）；网址里的 # 不动
+func StripInternalIDs(reply string) string {
+	var out []string
+	for _, line := range strings.Split(reply, "\n") {
+		if strings.Contains(line, "](") || strings.Contains(line, "http") {
+			// 链接行只去括号里的编号，避免碰到网址片段
+			out = append(out, reInternalIDParen.ReplaceAllString(line, ""))
+			continue
+		}
+		line = reInternalIDParen.ReplaceAllString(line, "")
+		line = reInternalIDBare.ReplaceAllString(line, "$1")
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n")
+}
