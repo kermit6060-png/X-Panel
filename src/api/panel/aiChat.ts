@@ -1,7 +1,7 @@
 import { get, post } from '@/utils/request'
 import { useAuthStore } from '@/store'
 
-export type AiChangeOp = 'add' | 'delete' | 'move' | 'edit' | 'create_group' | 'batch_fill'
+export type AiChangeOp = 'add' | 'delete' | 'move' | 'edit' | 'create_group' | 'batch_fill' | 'fill_icon'
 
 export interface AiChange {
   index: number

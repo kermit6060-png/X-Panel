@@ -584,6 +584,23 @@ async function execChange(c: AiChange, m: Msg, ops: LiveOp[]): Promise<Undo | un
       ops.push({ op: 'create_group' })
       return undefined
     }
+    case 'fill_icon': {
+      if (!s)
+        throw new Error('缺少原始数据')
+      // 2026-12-20 假成功根治：此前没有这个分支，switch 落空后调用方照样记 ✓。
+      // 现在真抓图标写回整条记录；抓不到用文字图标。确认后 notifyItemsChanged 立刻刷新首页，不用手动刷新。
+      let src = ''
+      try {
+        const fav: any = await Promise.race([getSiteFavicon(s.url || ''), sleep(8000).then(() => null)])
+        if (fav?.code === 0 && fav.data?.iconUrl)
+          src = fav.data.iconUrl
+      }
+      catch {}
+      const icon = src ? { ...iconOf(), src } : letterIcon(s.title, s.url)
+      must(await edit({ id: c.itemId, title: s.title, url: s.url, description: s.description, itemIconGroupId: s.gid, icon } as any), '补图标')
+      ops.push({ op: 'fill_icon', itemId: c.itemId, groupId: s.gid })
+      return async () => { must(await edit({ id: c.itemId, title: s.title, url: s.url, description: s.description, itemIconGroupId: s.gid, icon: iconOf(s.iconJson) } as any), '撤销补图标') }
+    }
     case 'batch_fill': {
       let done = 0
       let failed = 0
@@ -609,6 +626,9 @@ async function execChange(c: AiChange, m: Msg, ops: LiveOp[]): Promise<Undo | un
       ops.push({ op: 'batch_fill' })
       return undefined
     }
+    default:
+      // 未知操作绝不假装成功（2026-12-20 fill_icon 假打勾教训）
+      throw new Error(`不认识的操作：${c.op}，没有执行`)
   }
 }
 
