@@ -15,8 +15,8 @@ func TestWhichGroupAndStripIDs(t *testing.T) {
 	if _, ok := AnswerWhichGroup("把《QA-测试站》移到哪个分组好", refs, d); ok {
 		t.Fatal("写操作意图不应直答")
 	}
-	got := StripInternalIDs("对的。QA-测试站（#129）在「服务应用」分组（#7）。\n[Waline](https://x.cc/#/ui)（#3）")
-	if strings.Contains(got, "#129") || strings.Contains(got, "#7") || strings.Contains(got, "（#3）") || !strings.Contains(got, "https://x.cc/#/ui") {
+	got := StripInternalIDs("对的。QA-测试站（#129）在「服务应用」分组（#7）。\n分组「服务应用」#7、「网络工具」#10\n[Waline](https://x.cc/#/ui)（#3）")
+	if strings.Contains(got, "#129") || strings.Contains(got, "#7") || strings.Contains(got, "#10") || strings.Contains(got, "（#3）") || !strings.Contains(got, "https://x.cc/#/ui") {
 		t.Fatalf("got=%q", got)
 	}
 }

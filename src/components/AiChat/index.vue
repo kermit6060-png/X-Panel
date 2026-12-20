@@ -321,6 +321,8 @@ let viewSeq = 0
 function resetChat() {
   viewSeq++
   queued.value = ''
+  // 2026-12-21 实测：新对话没清输入框草稿，会把上一步没发出的话带进新对话
+  input.value = ''
   abortCtrl?.abort()
   // v3.4：旧对话保存在服务端，「历史」里随时能打开（QA：新对话把旧会话直接丢了）
   sessionId = null

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -41,6 +42,11 @@ func fetchSiteIconLocal(userID int, siteURL string) (string, error) {
 	var ext string
 	for _, cand := range candidates {
 		if b, e, ferr := aiSiteIcon.fetchCandidateImage(ctx, cand.URL); ferr == nil && len(b) > 0 {
+			// 2026-12-21 实测：example.com 没有图标时 favicon.im 回一张灰圆 +「f」的占位 SVG，被当成补好了。
+			// 第三方兜底服务生成的字母占位图不算这个站的图标，跳过，抓不到就 ✗
+			if isPlaceholderIcon(b, e) {
+				continue
+			}
 			data, ext = b, e
 			break
 		}
@@ -76,6 +82,24 @@ func fetchSiteIconLocal(userID int, siteURL string) (string, error) {
 		}
 	}
 	return igoutuPublicURL(relPath), nil
+}
+
+var (
+	reSVGText  = regexp.MustCompile(`(?is)<text[^>]*>\s*([^<]{0,3})\s*</text>`)
+	reSVGShape = regexp.MustCompile(`(?i)<(path|polygon|polyline|image|g\b|use|rect|ellipse|line)`)
+)
+
+// isPlaceholderIcon 第三方图标服务给不存在图标的站生成的「字母占位图」：SVG 里只有圆/背景 + 1~3 个字符的文字，
+// 没有任何路径或图片。真正的 SVG 图标（如 GitHub）都是 path。
+func isPlaceholderIcon(data []byte, ext string) bool {
+	if !strings.EqualFold(ext, ".svg") {
+		return false
+	}
+	s := string(data)
+	if len(s) > 4096 || !reSVGText.MatchString(s) {
+		return false
+	}
+	return !reSVGShape.MatchString(s)
 }
 
 // localIconExists 本地图标 src（/uploads/... 或配置的 source_path 下）对应的文件确实存在且非空

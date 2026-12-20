@@ -355,20 +355,10 @@ func AnswerWhichGroup(rewritten string, refs []MetaSite, d *PanelData) (string, 
 }
 
 var reInternalIDParen = regexp.MustCompile(`\s*[（(]\s*(?:id\s*[=:：]?\s*)?#?\d+\s*[)）]`)
-var reInternalIDBare = regexp.MustCompile(`(^|[\s，,、。：:《「])#\d+\b\s*`)
+var reInternalIDBare = regexp.MustCompile(`(^|[\s，,、。：:《「」》』）)])#\d+\b\s*`)
 
-// StripInternalIDs 回答里不露内部编号（「QA-测试站（#129）」「#7」）；网址里的 # 不动
+// StripInternalIDs 回答里不露内部编号（「QA-测试站（#129）」「「服务应用」#7」）；网址里的 #（前面是 / 等）不动
 func StripInternalIDs(reply string) string {
-	var out []string
-	for _, line := range strings.Split(reply, "\n") {
-		if strings.Contains(line, "](") || strings.Contains(line, "http") {
-			// 链接行只去括号里的编号，避免碰到网址片段
-			out = append(out, reInternalIDParen.ReplaceAllString(line, ""))
-			continue
-		}
-		line = reInternalIDParen.ReplaceAllString(line, "")
-		line = reInternalIDBare.ReplaceAllString(line, "$1")
-		out = append(out, line)
-	}
-	return strings.Join(out, "\n")
+	reply = reInternalIDParen.ReplaceAllString(reply, "")
+	return reInternalIDBare.ReplaceAllString(reply, "$1")
 }
